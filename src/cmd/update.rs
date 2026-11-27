@@ -123,7 +123,17 @@ pub fn run_plain<'ctx>(
 
     log::info!("resolving dependencies");
     let res = DependencyResolver::new(sess);
-    let locked_new = res.resolve(existing, ignore_checkout_dir, keep_locked)?;
+    if let Some(old) = existing {
+        crate::content_revision::lock::validate_revisions(old)?;
+    }
+    let mut locked_new = res.resolve(existing, ignore_checkout_dir, keep_locked.clone())?;
+    crate::content_revision::lock::prepare_path_owners(sess, &locked_new)?;
+    crate::content_revision::lock::prepare_update(
+        &mut locked_new,
+        existing,
+        &keep_locked,
+        sess.root,
+    )?;
     log::info!("resolved {} dependencies", locked_new.packages.len());
     let update_map: BTreeMap<String, (Option<LockedPackage>, Option<LockedPackage>)> = locked_new
         .packages

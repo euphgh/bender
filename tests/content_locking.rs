@@ -1,0 +1,244 @@
+use assert_cmd::cargo::cargo_bin_cmd;
+use std::{fs, path::Path, process::Output};
+use tempfile::TempDir;
+
+fn put(root: &Path, path: &str, data: &str) {
+    let file = root.join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, data).unwrap();
+}
+fn fixture() -> TempDir {
+    let root = tempfile::tempdir().unwrap();
+    put(
+        root.path(),
+        "Bender.yml",
+        "package: { name: root }\ndependencies:\n  a: { path: a }\n  b: { path: b }\n",
+    );
+    for name in ["a", "b"] {
+        put(
+            root.path(),
+            &format!("{name}/Bender.yml"),
+            &format!("package: {{ name: {name} }}\nsources: [rtl.sv]\n"),
+        );
+        put(root.path(), &format!("{name}/rtl.sv"), "initial");
+    }
+    root
+}
+fn run(root: &Path, args: &[&str]) -> Output {
+    cargo_bin_cmd!()
+        .arg("-d")
+        .arg(root)
+        .args(args)
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap()
+}
+fn success(root: &Path, args: &[&str]) -> Output {
+    let out = run(root, args);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    out
+}
+fn lock(root: &Path) -> bender::config::Locked {
+    bender::lockfile::read_lockfile(&root.join("Bender.lock"), root).unwrap()
+}
+#[test]
+fn update_locks_content_preserves_unchanged_bytes_and_accepts_explicit_changes() {
+    let root = fixture();
+    success(root.path(), &["update", "--no-checkout"]);
+    let initial = lock(root.path());
+    for name in ["a", "b"] {
+        assert_eq!(
+            initial.packages[name].revision.as_deref(),
+            Some(
+                bender::content_revision::calculate_content_revision(&root.path().join(name))
+                    .unwrap()
+                    .to_string()
+                    .as_str()
+            )
+        );
+    }
+    let before = fs::metadata(root.path().join("Bender.lock"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    success(root.path(), &["update"]);
+    assert_eq!(
+        before,
+        fs::metadata(root.path().join("Bender.lock"))
+            .unwrap()
+            .modified()
+            .unwrap()
+    );
+    put(root.path(), "a/rtl.sv", "modified");
+    success(root.path(), &["update", "a"]);
+    let after = lock(root.path());
+    assert_ne!(initial.packages["a"].revision, after.packages["a"].revision);
+    assert_eq!(initial.packages["b"].revision, after.packages["b"].revision);
+}
+#[test]
+fn selective_update_cannot_accept_unrelated_changes_even_without_checkout() {
+    for args in [
+        vec!["update", "a", "--no-checkout"],
+        vec!["update", "--new-only"],
+    ] {
+        let root = fixture();
+        success(root.path(), &["update"]);
+        let before = fs::read(root.path().join("Bender.lock")).unwrap();
+        put(root.path(), "b/rtl.sv", "modified");
+        let out = run(root.path(), &args);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("RevisionMismatch"));
+        assert_eq!(before, fs::read(root.path().join("Bender.lock")).unwrap());
+    }
+}
+#[test]
+fn calculation_errors_and_invalid_revisions_preserve_old_lock() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    let before = fs::read(root.path().join("Bender.lock")).unwrap();
+    fs::remove_file(root.path().join("a/rtl.sv")).unwrap();
+    assert!(!run(root.path(), &["update"]).status.success());
+    assert_eq!(before, fs::read(root.path().join("Bender.lock")).unwrap());
+}
+
+#[test]
+fn selective_legacy_locking_and_invalid_revision_rejection() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    let mut old = lock(root.path());
+    old.packages.get_mut("b").unwrap().revision = None;
+    bender::lockfile::write_lockfile(&old, &root.path().join("Bender.lock"), root.path()).unwrap();
+    let output = success(root.path(), &["update", "a"]);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("UNLOCKED_PATH"));
+    assert!(lock(root.path()).packages["b"].revision.is_none());
+    success(root.path(), &["update", "b"]);
+    assert!(lock(root.path()).packages["b"].revision.is_some());
+    let text = fs::read_to_string(root.path().join("Bender.lock"))
+        .unwrap()
+        .replace("sha256-v1:", "sha256:");
+    fs::write(root.path().join("Bender.lock"), &text).unwrap();
+    assert!(!run(root.path(), &["update"]).status.success());
+    assert_eq!(
+        fs::read_to_string(root.path().join("Bender.lock")).unwrap(),
+        text
+    );
+}
+
+#[test]
+fn recursive_shared_dependency_and_new_only_scope() {
+    let root = fixture();
+    put(
+        root.path(),
+        "a/Bender.yml",
+        "package: { name: a }\ndependencies: { c: { path: ../c } }\nsources: [rtl.sv]\n",
+    );
+    put(
+        root.path(),
+        "b/Bender.yml",
+        "package: { name: b }\ndependencies: { c: { path: ../c } }\nsources: [rtl.sv]\n",
+    );
+    put(
+        root.path(),
+        "c/Bender.yml",
+        "package: { name: c }\nsources: [rtl.sv]\n",
+    );
+    put(root.path(), "c/rtl.sv", "old");
+    put(
+        root.path(),
+        "a/Bender.lock",
+        "child lock stays raw and independent",
+    );
+    success(root.path(), &["update"]);
+    let before = lock(root.path());
+    put(root.path(), "c/rtl.sv", "new");
+    assert!(!run(root.path(), &["update", "a"]).status.success());
+    success(root.path(), &["update", "a", "--recursive"]);
+    let after = lock(root.path());
+    assert_ne!(before.packages["c"].revision, after.packages["c"].revision);
+    assert_eq!(before.packages["b"].revision, after.packages["b"].revision);
+    assert_eq!(
+        fs::read_to_string(root.path().join("a/Bender.lock")).unwrap(),
+        "child lock stays raw and independent"
+    );
+    put(
+        root.path(),
+        "Bender.yml",
+        "package: { name: root }\ndependencies:\n  a: { path: a }\n  b: { path: b }\n  d: { path: d }\n",
+    );
+    put(root.path(), "d/Bender.yml", "package: { name: d }\n");
+    success(root.path(), &["update", "--new-only"]);
+    assert!(lock(root.path()).packages["d"].revision.is_some());
+}
+
+fn git(root: &Path, args: &[&str]) {
+    let output = std::process::Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+fn git_fixture() -> TempDir {
+    let root = fixture();
+    put(
+        root.path(),
+        "origin/Bender.yml",
+        "package: { name: parent }\nsources: [rtl.sv]\ndependencies: { child: { path: child } }\n",
+    );
+    put(root.path(), "origin/rtl.sv", "parent");
+    put(
+        root.path(),
+        "origin/child/Bender.yml",
+        "package: { name: child }\nsources: [rtl.sv]\n",
+    );
+    put(root.path(), "origin/child/rtl.sv", "committed");
+    git(&root.path().join("origin"), &["init", "-q"]);
+    git(&root.path().join("origin"), &["add", "."]);
+    git(
+        &root.path().join("origin"),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "initial",
+        ],
+    );
+    put(
+        root.path(),
+        "Bender.yml",
+        &format!(
+            "package: {{ name: root }}\ndependencies:\n  parent: {{ git: '{}', rev: HEAD }}\n  a: {{ path: a }}\n",
+            root.path().join("origin").display()
+        ),
+    );
+    root
+}
+#[test]
+fn git_owned_path_is_materialized_before_locking_without_final_checkout() {
+    let root = git_fixture();
+    success(root.path(), &["update", "--no-checkout"]);
+    let locked = lock(root.path());
+    let bender::config::LockedSource::Path(path) = &locked.packages["child"].source else {
+        panic!()
+    };
+    assert_eq!(
+        locked.packages["child"].revision.as_deref(),
+        Some(
+            bender::content_revision::calculate_content_revision(path)
+                .unwrap()
+                .to_string()
+                .as_str()
+        )
+    );
+}
