@@ -175,8 +175,8 @@ pub fn lock_path_package(
 | `src/resolver.rs` `register_dependencies_in_lockfile` | Path Source 不读取 revision | 保持；不得当 Git hash 用 |
 | `src/lockfile.rs` `write_lockfile()` | `File::create` 直接覆盖 | 序列化比较；临时文件 + 原子 rename |
 | `src/lockfile.rs` `read_lockfile()` | 把 Path 转为绝对路径 | Hash 时重新相对化，绝不能用绝对路径 |
-| `src/cmd/update.rs` `run_plain()` | 写 Lockfile 后 checkout | 写前确保所有 Path Revision 已计算；选择性语义见 Q3 |
-| `src/cmd/snapshot.rs` | 自己读/写 Lockfile，Path 写 `None` | 复用 `write_lockfile`；Path 写 Content Revision，Source 不变 |
+| `src/cmd/update.rs` `run_plain()` | 写 Lockfile 后 checkout | 复用 `keep_locked`；范围内接受、范围外校验，新增依赖锁定；全部必要检查成功后写入（§4.3） |
+| `src/cmd/snapshot.rs` | 自己读/写 Lockfile，Path 写 `None` | 保留 Git 工作流和 CLI；复用 `write_lockfile`；受影响 Path 按目标 Source 计算 Revision，不再写 `None`；保留无关依赖（§3.8） |
 | `src/sess.rs` `Session::load_locked()` | 加载锁定依赖 | 可放共享校验入口（注意命令差异） |
 | `src/sess.rs` `SessionIo::checkout()` Path 分支 | 直接返回路径 | 校验后再返回 |
 | `src/cli.rs` `Commands` | 17 个命令 + 插件 | 新增 `Revision`、`Verify`；`revision` 提前分发 |
@@ -207,7 +207,9 @@ main()
 ```
 
 校验 allowlist：`checkout`、`sources`、`script`、`path`、`pickle`、`verify`、`revision --verify`。
-不要无条件放进 `SessionIo::sources()`：`snapshot` 也调用它，而 snapshot 是接受变化的流程。
+不要无条件放进 `SessionIo::sources()`：`snapshot` 也调用它。Update/Snapshot 应在各自写入流程中按授权范围执行专门的计算与检查，不能绕过范围控制。
+
+Update 在候选依赖图解析后、`write_lockfile()` 前处理 Path Revision；范围判断复用 `keep_locked`，包括 Source 一致性检查。Snapshot 必须以最终目标 Git Revision 对应的 Path 内容计算，不能直接假定本地开发目录相同。目标内容准备和所有前置检查完成前，不得持久化新的 Bender.local 或 Lockfile 版本选择状态。
 
 ## 5.8 Lockfile 原子写
 
@@ -230,6 +232,8 @@ pub fn write_lockfile(locked: &Locked, path: &Path, root_dir: &Path) -> Result<(
 
 `persist` 在 Windows 上目标已存在时行为不同，需要平台分支或 `persist_noclobber`，并加测试（Q7）。
 并发写配合 `FsLock`（`src/lock.rs`）。
+
+原子替换是 Lockfile 的提交点。后续 Checkout 失败返回非零并保留新 Lockfile，不实施跨资源事务回滚（§3.10）。
 
 ## 5.9 性能、缓存与 TOCTOU
 

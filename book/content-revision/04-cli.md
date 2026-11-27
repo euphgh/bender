@@ -9,7 +9,7 @@
 | `bender sources` | 校验后输出源文件 | 否 |
 | `bender script` | 校验后生成脚本 | 否 |
 | `bender path` | 校验目标依赖 | 否 |
-| `bender snapshot` | 写入 Lockfile 时计算有效 Revision | 是 |
+| `bender snapshot` | 保留 Git Snapshot 语义，维护受影响 Path 子依赖 Revision | 仅原有操作范围内 |
 | `bender revision` | 查询 Root Package 的 Revision | 否 |
 | `bender revision --verify` | 严格校验 + 查询 | 否 |
 | `bender verify [--strict]` | 验证依赖锁定状态 | 否 |
@@ -24,8 +24,8 @@
 | 状态 | 普通依赖访问 | Strict Verify | 显式 Update |
 | :--- | :--- | :--- | :--- |
 | Match | 允许 | 允许 | 允许 |
-| Mismatch | 拒绝 | 拒绝 | 接受新值 |
-| Unlocked（`null`） | 警告并允许 | 拒绝 | 计算并写入 |
+| Mismatch | 拒绝 | 拒绝 | 范围内接受新值；范围外拒绝 |
+| Unlocked（`null`） | 警告并允许 | 拒绝 | 范围内计算并写入；范围外保留并警告 |
 | SourceMismatch | 警告并允许（保留现有行为） | 拒绝 | 仅在显式持久化时接受 |
 | Calculation Error | 拒绝 | 拒绝 | 拒绝写入 |
 | Invalid / Unsupported Revision | 拒绝 | 拒绝 | 拒绝，不得静默覆盖 |
@@ -37,35 +37,51 @@ Content Locking / Verification 遇到文件不存在、不可读、路径非法�
 
 ## 4.3 `bender update`
 
-功能：重新解析依赖，并接受当前 Path Dependency 的内容状态。
+### 4.3.1 基本行为
 
-```text
-1. 解析 Root Manifest 与完整依赖图（Git + Path，含传递依赖）
-2. 对每个已解析的 Path Dependency：
-     确定 Effective Source（考虑 Bender.local override）
-     按第 2 章计算 Content Revision
-3. 用新 Revision 构造新的 Locked 结构
-4. 原子写入 Root Bender.lock（内容无变化则跳过）
-5. 默认执行 checkout（--no-checkout 可关闭）
-```
+处理最终依赖图中的全部 Path Dependency（含直接与传递依赖），但处理不等于接受全部新 Revision。按 Effective Source 计算，并检查 Locked Source 与 Revision 类型一致。不得修改子 Package Lockfile，不得为计算 Revision 执行子 Package Update，不改变 Git 版本解析策略；`frozen: true` 时拒绝更新。
 
-强制要求：
+### 4.3.2 更新范围
 
-- 处理全部已解析 Path Dependency，包括直接与传递依赖；
-- 按 Effective Source 计算；
-- 允许 Expected 与 Actual 不一致，并替换旧值；
-- 不得修改子 Package 的 `Bender.lock`；
-- 不得为计算 Revision 执行子 Package 的 Update；
-- 不得改变 Git Dependency 的版本解析策略；
-- `frozen: true` 时拒绝更新；
-- 遇到 Invalid/Unsupported Revision 时不得静默覆盖。
+复用现有 `keep_locked` 机制确定更新权限，不另建 Path 更新范围。
 
-**选择性更新【待确认】**：`bender update <PACKAGE>` / `--new-only` / `--recursive` 时，
-“处理全部 Path Dependency”与“不静默接受范围外变化”需要明确解释。
-建议：范围内重新计算并更新；范围外重新计算用于校验，Mismatch 报错并提示全量 update。
-见 [08-risks](./08-risks.md) Q3。
+| Update 模式 | 已有 Path Dependency | 新增 Path Dependency |
+| :--- | :--- | :--- |
+| 全量 Update | 全部计算并接受 | 计算并锁定 |
+| 选择性 Update | 范围内接受，范围外保持锁定并校验 | 计算并锁定 |
+| `--recursive` | 递归范围内接受，范围外保持锁定并校验 | 计算并锁定 |
+| `--new-only` | 保持已有 Revision 并校验 | 计算并锁定 |
 
-> 写 Lock 发生在 checkout 之前（与现有实现一致）；checkout 失败不自动回滚 Lockfile，见 Q4。
+更新权限以 Package 为单位而非依赖边为单位。共享依赖在授权范围内时可以更新，即使其他未更新的 Package 也依赖它；仍须满足 Resolver 的约束。
+
+### 4.3.3 范围外依赖校验
+
+对于 `keep_locked` 中仍存在于最终依赖图的 Path Dependency：
+
+| 已有状态 | 行为 |
+| :--- | :--- |
+| Content Revision Match | 保留原值 |
+| Content Revision Mismatch | 写入前拒绝整个 Update |
+| Legacy `null` | 保留并警告 |
+| Invalid / Unsupported | 拒绝 |
+| Calculation Error | 拒绝 |
+
+不得静默接受范围外 Source 变化，不得用 `null` 代替计算失败。诊断应列出检测到的范围外 Mismatch，并提示扩大显式更新范围或全量 Update。Invalid/Unsupported Revision 不得静默覆盖。
+
+### 4.3.4 执行流程
+
+1. 读取现有 Lockfile 与 Root Manifest，按现有参数构造 `keep_locked`。
+2. 解析候选依赖图，确认 Locked/Effective Source；准备计算所需的目标内容。
+3. 对授权范围内和合法新增 Path 计算并接受 Revision。
+4. 对范围外已锁定 Path 重新计算并校验，保留已有 Revision；对 Legacy `null` 保留并警告。
+5. 全部必要检查通过后，构造并原子写入 Root Lockfile；原始字节无变化则跳过写入。
+6. 按原有行为执行后续 Checkout。
+
+`--no-checkout` 仅关闭写入后的 Checkout，不得绕过写入前计算和范围校验。
+
+### 4.3.5 写入与 Checkout 边界
+
+所有必要的解析、目标内容准备和 Content Revision 检查均须在写入前成功；失败时保留旧 Lockfile。原子替换成功后，后续 Checkout 失败返回非零，但保留新 Lockfile，不自动回滚 Checkout 或缓存。完整事务回滚不属于本功能。详见 [03-lockfile](./03-lockfile.md) §3.10。
 
 ## 4.4 `bender checkout`
 
@@ -110,13 +126,7 @@ Mismatch 时：
 
 ## 4.7 `bender snapshot`
 
-Snapshot 是合法的 Lockfile 写入路径，语义见 [03-lockfile](./03-lockfile.md) 3.8：
-
-- 接受 Path 当前内容时只更新 `revision`；
-- 不改变 `source.Path`；
-- 不把 Path 转成 Git；
-- 不修改子 Package Lockfile；
-- Path 的具体 CLI 接口需先分析现有 Snapshot 行为（Q2）。
+保留现有 CLI 及 Git Snapshot 工作流，不新增普通 Path Dependency 更新入口；普通 Path 通过 Update 接受新 Revision。对于 Snapshot 创建或重新定位的 Path 子依赖，必须计算目标内容的 Revision 并在写入前完成必要检查。不得隐式接受无关 Path 变化，不修改子 Package Lockfile。允许原有语义要求的 Source 转换和重新定位。详见 [03-lockfile](./03-lockfile.md) §3.8。
 
 ## 4.8 `bender revision`
 
@@ -142,8 +152,13 @@ bender revision
 
 即使 Root Package 在 Git 仓库中，也输出 Content Revision，而不是 Git Commit。
 
-**重要语义**：若某个 Path Dependency 已修改但 Root Lockfile 未更新，Root Content Revision 保持不变。
-这是预期行为（Lockfile 变化后 Root Revision 也会变化，见 Q5）。
+**重要语义**：Root Revision 同时标识自身受管理内容与自身 Lockfile 的原始字节。
+- 依赖实际内容变化但 Root Lockfile 未更新时，若 Root 自身其他输入不变，Revision 保持不变；依赖校验可能失败。
+- Update/Snapshot 改变 Lockfile 原始字节（包括合法 Source 路径重新定位）时，Root Revision 随之变化。
+- 写入前失败且 Root 其他输入不变时，Revision 不变；写入成功后 Checkout 失败不回滚，Revision 仍反映新 Lockfile。
+- 相同输入的重复 Update 不得改变 Revision。
+
+`revision --verify` 额外确认实际依赖满足锁定状态，不改变计算协议。
 
 ### 4.8.1 `bender revision --verify`
 
@@ -252,7 +267,7 @@ bender verify --strict && bender revision
 其中 `pickle` 不在原规范表内，但它同样产出供下游使用的源文件，建议纳入。
 
 不自动校验：`packages`、`config`、`parents`、`audit`、`vendor`、`clone`、`snapshot`、`update`、`clean`。
-`snapshot` 是接受变化的流程，不能因为旧内容不匹配而失败。
+`snapshot` 与 `update` 不执行普通读取命令的统一校验，但必须执行各自授权范围及写入前检查（§4.3、§4.7）；不得将其解释为无条件接受全部变化。
 
 校验应在**依赖访问或命令输出之前的统一阶段**执行，不得分散到每个文件读取操作；
 同时必须确保新增的依赖访问路径不会绕过校验。具体接入点见 [05-implementation](./05-implementation.md)。

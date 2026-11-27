@@ -5,10 +5,6 @@
 | ID | 问题 | 现状/风险 | 建议 |
 | :--- | :--- | :--- | :--- |
 | Q1 | `external_flists` 的 `.f` 文件是否入 Hash | 已确认，2026-11-27 | 纳入 `.f` 原始字节，不展开、不纳入仅由 `.f` 引用的文件；其他独立声明仍有效 |
-| Q2 | Snapshot 对 Path Dependency 的 CLI 接口 | 现有 Snapshot 主要面向 Git；Path 行为需读源码确认 | 先复用现有入口；只更新 `revision`，不改 `source.Path` |
-| Q3 | 选择性 `bender update <pkg>` 的 Path 范围 | “处理全部 Path”与“不静默接受范围外变化”存在冲突 | 范围内更新；范围外重新计算校验，Mismatch 报错并提示全量 update |
-| Q4 | Update 写 Lock 后 checkout 失败是否回滚 | 现有实现先写 Lock 再 checkout | 保持现状（写前已保证解析/计算成功）；强一致另开 issue |
-| Q5 | `update` 后 Root Revision 变化 | Root Hash 含 `Bender.lock`，Lock 变则 Root Revision 变 | 预期行为；在用户文档中说明 Revision 同时标识内容与锁定状态 |
 | Q6 | Windows 大小写不敏感 | P1 采用保守冲突检查，Windows 实机验证仍待执行 | 同一包内大小写折叠后冲突的不同拼写报错，编码仍保留原始大小写，避免任意选择别名 |
 | Q7 | Windows 原子替换 | `NamedTempFile::persist` 目标存在时行为与 Unix 不同 | 封装平台分支，加 Windows CI 用例 |
 | Q8 | 哪些命令必须校验 | 原文只列 checkout/sources/script/path；pickle/packages/config 未提 | 校验 checkout/sources/script/path/pickle/verify/revision --verify；snapshot/update 不校验 |
@@ -30,12 +26,21 @@
 | 新命令遮蔽插件 | 现有工作流中断 | 发布说明；必要时兼容别名 |
 | Engine 依赖 Resolver | 无法独立计算/贡献上游 | API 边界评审；P1 独立性测试 |
 
+| Snapshot 目标 Checkout 未物化或本地内容与目标 Git 内容不同 | 锁定错误的 Path Revision | 按目标 Source 计算、写入前检查；ADD-33、LOCK-24 |
+| 选择性 Update 范围与 Resolver 不一致 | 隐式接受变化或误拒绝 | 复用 `keep_locked`；LOCK-20 子用例 |
+| Lockfile 提交后 Checkout 失败 | 实际依赖可能不满足新锁定状态 | 保留新 Lock、返回非零；重新 Checkout/Verify；LOCK-23、HASH-19 |
+
 ## 8.3 决策记录
 
 | 日期 | 决策 | 决策人 | 备注 |
 | :--- | :--- | :--- | :--- |
 | 2026-11-27 | Q1：只 Hash `.f` 原始字节；Q12：无旧格式存量 | 用户 | 本次 P1 开发输入 |
 | 2026-11-27 | 绝对声明拒绝；内部路径隐式排除、显式拒绝；Windows 大小写冲突保守拒绝 | P1 实现选择 | Windows/macOS 尚未实机验证；其余开放项留待 P2/P3 |
+
+| 2026-11-27 | Q2：保留 Snapshot CLI/Git 工作流；维护受影响 Path 子依赖 Revision，不接受无关变化 | 用户 | [§3.8](./03-lockfile.md#38-snapshot-行为)、[§4.7](./04-cli.md#47-bender-snapshot)、ADD-33 |
+| 2026-11-27 | Q3：复用 `keep_locked`；范围内接受、范围外校验；Mismatch 写入前失败 | 用户 | [§4.3](./04-cli.md#43-bender-update)、LOCK-20 |
+| 2026-11-27 | Q4：前置检查失败保留旧 Lock；原子写入后 Checkout 失败不回滚 | 用户 | [§3.10](./03-lockfile.md#310-写入安全)、§4.3.5、LOCK-21..24 |
+| 2026-11-27 | Q5：Root Revision 反映自身 Lockfile 原始字节；验证独立 | 用户 | [§4.8](./04-cli.md#48-bender-revision)、HASH-17..20 |
 
 ## 8.4 开发前必须冻结
 

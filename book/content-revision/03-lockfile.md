@@ -60,7 +60,7 @@ source:
 | `sha256:` 或未知协议 | Unsupported | 拒绝 |
 | 其他非法字符串 | Invalid | 拒绝 |
 
-新生成或显式更新的 Lockfile 中，Path Dependency 不得继续写 `revision: null`。
+新增及处于授权更新范围内的 Path Dependency 必须具有有效 Content Revision。范围外已有 Legacy `null` 可保留并警告，不得隐式迁移；详见 [04-cli](./04-cli.md) §4.3。
 
 ## 3.4 Declared / Locked / Effective Source
 
@@ -116,40 +116,19 @@ Effective Source: Path
 
 ### 3.8.1 基本原则
 
-必须检查目标版本 Bender 的 Snapshot 实现及现有语义（上游 Issue #324 讨论过 Snapshot 改变 Source URL 的问题）。
-如果 Snapshot 允许接受本地依赖的当前内容状态，则应支持为相应 Path Dependency 计算新的 Content Revision。
+保留现有 Snapshot CLI 和面向 Git Dependency 的本地开发工作流。不新增普通 Path Dependency 的 Snapshot 更新入口；普通 Path 通过 Update 接受新 Revision。保留临时 Git 开发 Override 重新关联至 Git Source 的现有语义，不修改子 Package 自身的 Lockfile。
 
-### 3.8.2 内容更新与来源更新分离
+### 3.8.2 Path 子依赖的 Revision 维护
 
-接受既有 Path Dependency 的新 Content Revision 时：
+对于 Snapshot 创建或重新定位的 Path 子依赖，必须根据操作完成后的目标 Source 内容计算并记录 Content Revision，不得重置为 `null`，不得直接复用未经验证的旧值或本地开发目录的 Hash（本地内容可能不同于目标 Git Revision）。目标 Checkout 尚未物化时，必须先通过现有 Git 获取机制准备目标内容。无法获取目标内容或计算失败时，在写入 Lockfile 前终止。
 
-- 可以更新 `revision`；
-- 不得仅因 Revision 更新而改变 `source.Path`；
-- 不得把 Path Dependency 自动转换为 Git Dependency；
-- 不得仅因 Package 位于 Git 仓库中就使用 Git Commit；
-- 不得修改子 Package 自身的 `Bender.lock`。
+### 3.8.3 Source 变更约束
 
-```yaml
-# 接受当前内容前
-router:
-  revision: sha256-v1:old_digest
-  source:
-    Path: ip/router
+Revision 更新本身不得改变 Source。允许原有 Snapshot 语义要求的 Git Source 转换及 Path 子依赖重新定位；除此之外不得无故修改 `source.Path`、Git URL 或其他来源信息。
 
-# 接受当前内容后
-router:
-  revision: sha256-v1:new_digest
-  source:
-    Path: ip/router
-```
+### 3.8.4 更新范围
 
-来源必须保持一致，除非用户显式修改来源，或现有命令语义本身要求转换。
-
-### 3.8.3 实现边界
-
-不得为支持 Path Content Revision 而重新定义现有 Snapshot 对 Git Dependency 的处理。
-如果现有 Snapshot 只支持特定依赖类型，通过源码分析确定扩展方式；Path 的具体 CLI 接口见
-[08-risks](./08-risks.md) Q2。
+Snapshot 仅接受其原有操作范围内的状态变化。无关 Path Dependency 保留原锁定 Revision（包括已有 Legacy `null`），不得隐式接受其内容变化。受影响 Path 的计算和必要检查必须在 Lockfile 写入前完成；前置检查失败不得提前持久化 Bender.local 等版本选择状态。缓存或临时 Checkout 副作用不要求回滚。
 
 ## 3.9 Lockfile 确定性与可移植性
 
@@ -188,12 +167,14 @@ v1 不修改现有 Bender 的路径序列化协议，也不引入 Lockfile Seman
 
 ## 3.10 写入安全
 
-- 所有依赖解析与 Content Revision 计算成功后，才允许写入；
-- 任一 Path Dependency 计算失败，整个更新失败；
-- 失败不得破坏已有 Lockfile；
+- 所有必要的依赖解析、目标内容准备、Content Revision 计算与范围外校验成功后，才允许写入；
+- 任一必要计算或校验失败，整个更新在写入前失败，原 Lockfile 保持不变；
+- 原子替换失败不得破坏已有 Lockfile；
 - 临时文件 + 同目录原子 Rename；
 - 复用 Bender 的文件锁/并发控制（`src/lock.rs` 的 `FsLock`）；
 - 内容相同不修改文件内容或时间戳。
+
+Lockfile 原子替换成功是锁定状态的提交点。之后的 Checkout 失败返回非零，但不自动回滚新 Lockfile，也不要求回滚已产生的缓存或 Checkout 副作用。完整的 Lockfile、Bender.local 与工作目录跨资源事务不属于 v1 范围。Snapshot 前置检查失败不得提前提交版本选择状态（§3.8）。
 
 > 当前 `write_lockfile()`（`src/lockfile.rs`）直接 `File::create`，不是原子写；
 > `snapshot` 绕过它直接写文件。两处都要统一改造，见 [05-implementation](./05-implementation.md)。
@@ -204,7 +185,7 @@ v1 不修改现有 Bender 的路径序列化协议，也不引入 Lockfile Seman
 
 - 普通模式允许使用并警告；
 - 严格模式拒绝；
-- 显式 `bender update` 后自动迁移为 `sha256-v1:`；
+- 全量 `bender update` 自动迁移全部有效 Legacy Path；选择性 Update 仅迁移授权范围内的 Legacy Path，范围外保留并警告；
 - 读取 Lockfile 时不得自动迁移；
 - 不得静默把 `null` 替换为计算值。
 

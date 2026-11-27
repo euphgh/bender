@@ -30,7 +30,7 @@ packages:
 3. 在使用时重新计算 Actual Revision；
 4. 与 Expected Revision 比较；
 5. 不匹配时拒绝继续使用（非零退出码）；
-6. 允许用户通过显式 Update/Snapshot 接受新 Revision。
+6. 允许用户通过显式 Update 或 Snapshot 在各自授权范围内接受新 Revision。
 
 对 Root Package，必须提供独立、只读、离线的 Content Revision 查询接口，
 并可选地与依赖校验组合为 Verified Revision。
@@ -52,6 +52,8 @@ packages:
 - 当前版本实现 Package/Dependency/CLI 级别的 Opt-in 锁定配置。
 
 Content Revision 是**内容身份与完整性校验**机制，不是版本控制系统。
+
+完整的依赖更新事务及 Checkout 自动回滚不属于本功能；Lockfile 原子写入和写入前校验仍为强制要求。
 
 ## 1.4 术语
 
@@ -106,7 +108,7 @@ bender revision --verify
 | DP-05 | Root-level Verification | 依赖校验以当前 Root Package 的 Lockfile 为准 |
 | DP-06 | Acyclic Dependency | 不支持循环 Package 依赖 |
 | DP-07 | Determinism | 相同有效输入必须产生相同 Revision |
-| DP-08 | Explicit Acceptance | 只有显式 Update/Snapshot 才能接受新 Revision |
+| DP-08 | Explicit Acceptance | 只有显式 Update 或 Snapshot 在各自授权范围内才能接受新 Revision，不得隐式扩大范围 |
 | DP-09 | Source Isolation | 不得隐式纳入其他 Package 的源文件 |
 | DP-10 | Git Compatibility | 不改变现有 Git Dependency 的核心语义 |
 

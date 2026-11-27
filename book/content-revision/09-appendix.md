@@ -132,5 +132,8 @@ if __name__ == "__main__":
 - [ ] `verify` 缺 Lock 报错且不生成
 - [ ] Mismatch 不触发自动 update
 - [ ] Lock 写入原子化，内容相同不落盘
-- [ ] Snapshot 只改 revision，不改 source.Path
+- [ ] Snapshot 保留 Git 工作流与 CLI；维护受影响 Path 的目标内容 Revision，不接受无关变化
+- [ ] 选择性 Update 复用 `keep_locked`，范围外校验在写入前完成
+- [ ] 前置失败保留旧 Lock；写入后 Checkout 失败保留新 Lock
+- [ ] Root Revision 反映自身 Lockfile 原始字节，依赖校验独立
 - [ ] Git Revision 行为不变

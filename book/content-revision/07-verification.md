@@ -43,6 +43,10 @@ Golden 向量实际保存在 `tests/content_revision/golden.json`，Python 参�
 | HASH-14 | 复制 Package 到另一台机器 | 相同输入产生相同 Revision |
 | HASH-15 | 对 Package 执行 `git init` | Revision 不变 |
 | HASH-16 | 创建普通 Git Commit（受管理内容不变） | Revision 不变 |
+| HASH-17 | Update/Snapshot 改变 Root Lockfile 原始字节 | Root Revision 变化 |
+| HASH-18 | Update 写入前失败，Root 其他输入不变 | Root Revision 不变 |
+| HASH-19 | 写入成功后 Checkout 失败 | Root Revision 反映新 Lockfile；若依赖未满足则 Verified Revision 失败 |
+| HASH-20 | 无输入变化的重复 Update | Root Revision 不变 |
 
 ## 7.3 SRC：文件收集
 
@@ -130,7 +134,20 @@ CI 无 `python3` 时可跳过，发布前必须人工执行一次。
 | LOCK-17 | Frozen 状态下依赖不匹配 | 失败且不更新 Lockfile |
 | LOCK-18 | Path Dependency 本身包含 Git 仓库 | 使用 Content Revision |
 | LOCK-19 | Local Override 将 Git 替换为 Path | 按 Effective Source 处理 |
-| LOCK-20 | 选择性 Update | 不静默接受范围之外的内容变化 |
+| LOCK-20 | 选择性 Update | 按下列子用例验证授权范围 |
+| LOCK-20a | 仅指定 Path 变化 | 成功，仅接受授权变化 |
+| LOCK-20b | 范围外 Path Mismatch | 写入前失败，原 Lock 字节不变 |
+| LOCK-20c | Recursive Update | 递归范围内允许更新 |
+| LOCK-20d | Recursive Update 的共享依赖 | 授权范围内允许更新共享依赖 |
+| LOCK-20e | `--new-only` 且已有 Path 内容变化 | 写入前失败 |
+| LOCK-20f | 范围外 Legacy `null` | 保留并警告 |
+| LOCK-20g | 合法新增 Path Dependency | 计算并锁定 |
+| LOCK-20h | `--no-checkout` 且范围外 Mismatch | 写入前失败 |
+| LOCK-20i | 范围外 Source 未授权变化 | 写入前失败 |
+| LOCK-21 | 写入前 Content Revision 检查失败 | 原 Lock 不变 |
+| LOCK-22 | 原子替换失败 | 原 Lock 不变 |
+| LOCK-23 | 写入成功后 Checkout 失败 | 返回非零，保留新 Lock |
+| LOCK-24 | Snapshot 目标内容准备失败 | 原 Lock 与持久化版本选择状态不变 |
 
 ## 7.6 DEP：多级依赖
 
@@ -236,7 +253,14 @@ Bender 现有测试集合必须继续通过。
 
 | ID | 测试内容 | 期望结果 |
 | :--- | :--- | :--- |
-| ADD-33 | 接受新的 Path Revision | 不无故修改 Source Path |
+| ADD-33 | Snapshot | 按下列子用例验证原有工作流及 Path 子依赖维护 |
+| ADD-33a | 普通 Path 内容变化后 Snapshot | 不自动接受变化 |
+| ADD-33b | 原 Git Snapshot 工作流 | 行为保持不变 |
+| ADD-33c | 重新定位 Path 子依赖 | 记录目标内容 Revision，不写 null |
+| ADD-33d | 本地开发内容不同于目标 Git 内容 | 使用目标内容计算 |
+| ADD-33e | 目标 Path 内容无法获取 | 写入前失败 |
+| ADD-33f | 无关 Path Dependency | 保留锁定 Revision，不隐式接受变化 |
+| ADD-33g | Snapshot 成功 | 不修改子 Package Lockfile；仅允许原有语义要求的 Source 变更 |
 | ADD-34 | 同一个 Package 被多次访问 | 稳定输入下只需一次 Hash |
 | ADD-35 | 不同线程调度顺序 | Revision 一致 |
 | ADD-36 | 纯 Git 工程性能测试 | 无新增的全量源文件扫描 |

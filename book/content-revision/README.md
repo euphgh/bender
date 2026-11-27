@@ -21,7 +21,7 @@
 
 - **Identity**：Revision 只描述 Package 自身内容；
 - **Locking**：Lockfile 记录当前工程接受的依赖 Revision；
-- **Verification**：使用依赖时校验实际内容，只有显式 Update/Snapshot 才能接受变化。
+- **Verification**：使用依赖时校验实际内容，只有显式 Update 或 Snapshot 在各自授权范围内才能接受变化。
 
 ## v1.1 关键变更
 
@@ -30,7 +30,7 @@
 | CHG-01 | 拆分为 Engine / Locking / Verification 三个子系统，Engine 完全独立 | [05-implementation](./05-implementation.md) |
 | CHG-02 | 默认严格锁定；不引入 `lock: true` 等 Opt-in 配置 | [01-requirements](./01-requirements.md), [04-cli](./04-cli.md) |
 | CHG-03 | 分离 Calculate / Lock / Verify；引入 `VerificationStatus` | [04-cli](./04-cli.md), [05-implementation](./05-implementation.md) |
-| CHG-04 | Snapshot 只更新 `revision`，不得改变 `source.Path` | [03-lockfile](./03-lockfile.md), [04-cli](./04-cli.md) |
+| CHG-04 | 保留 Git Snapshot 工作流，维护受影响 Path 子依赖的 Revision，不隐式接受无关变化 | [03-lockfile](./03-lockfile.md), [04-cli](./04-cli.md) |
 | CHG-05 | 区分 Declared / Locked / Effective Source | [03-lockfile](./03-lockfile.md) |
 | CHG-06 | 本地嵌套 Package 所有权规则，不依赖 Resolver | [02-specification](./02-specification.md) |
 | CHG-07 | Revision 改为 `sha256-v1:`，协议版本覆盖收集与编码规则 | [02-specification](./02-specification.md) |
@@ -44,6 +44,7 @@
 
 - `.f` 只纳入原始字节，不展开其中引用的输入；普通构建命令不变。
 - 不存在旧 `sha256:` 存量，本功能直接采用 `sha256-v1:`。
+- Q2–Q5 已确认：Snapshot 保留原 Git 工作流（[§3.8](./03-lockfile.md#38-snapshot-行为)）；选择性 Update 复用 `keep_locked`（[§4.3](./04-cli.md#43-bender-update)）；Lockfile 提交后 Checkout 失败不回滚（[§3.10](./03-lockfile.md#310-写入安全)）；Root Revision 反映自身 Lockfile（[§4.8](./04-cli.md#48-bender-revision)）。
 - P1 验证与范围见 [10-p1-validation](./10-p1-validation.md)。
 
 ## 文档地图
