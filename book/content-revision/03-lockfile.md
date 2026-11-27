@@ -1,0 +1,276 @@
+# 3. Lockfile 与依赖来源
+
+## 3.1 文件格式
+
+不引入新 Lockfile，不修改 Package Entry 的基本结构。Path Dependency 复用现有 `revision` 字段。
+
+旧版（legacy）：
+
+```yaml
+packages:
+  router:
+    revision: null
+    version: null
+    source:
+      Path: ip/router
+    dependencies:
+      - common_cells
+```
+
+新版（content-locked）：
+
+```yaml
+packages:
+  router:
+    revision: sha256-v1:8f21c9...   # 实际必须存完整 64 位 hex
+    version: null
+    source:
+      Path: ip/router
+    dependencies:
+      - common_cells
+```
+
+## 3.2 字段语义
+
+| 字段 | Git Dependency | Path Dependency |
+| :--- | :--- | :--- |
+| `revision` | Git Commit Hash | Content Revision（`sha256-v1:`） |
+| `version` | 现有 SemVer 语义 | `null` |
+| `source` | Git Repository | Local Package Path |
+| `dependencies` | 现有行为 | 现有行为 |
+
+Revision 必须按 **Locked Source 类型**解析。不得仅凭字符串长度判断类型
+（Git 也支持 SHA-256 Object Format）。
+
+不得产生语义不匹配的记录：
+
+```yaml
+# 错误：Git Source 配 Content Revision
+revision: sha256-v1:...
+source:
+  Git: https://example.com/router.git
+```
+
+## 3.3 Revision 状态
+
+| `revision` 值 | 状态 | 行为 |
+| :--- | :--- | :--- |
+| `null` | Legacy Unlocked | 普通模式警告并允许；严格模式拒绝 |
+| 合法 `sha256-v1:` | Content Locked | 必须校验 |
+| `sha256:` 或未知协议 | Unsupported | 拒绝 |
+| 其他非法字符串 | Invalid | 拒绝 |
+
+新生成或显式更新的 Lockfile 中，Path Dependency 不得继续写 `revision: null`。
+
+## 3.4 Declared / Locked / Effective Source
+
+实现必须区分三种来源：
+
+| 概念 | 定义 |
+| :--- | :--- |
+| Declared Source | Manifest 中声明的依赖来源 |
+| Locked Source | `Bender.lock` 中记录的来源 |
+| Effective Source | 当前命令实际使用的来源（可能被 `Bender.local` 覆盖） |
+
+三者不一定相同。实际内容计算按 **Effective Source 类型**选择 Revision 算法；
+但 **Expected Revision 必须与 Locked Source 类型匹配**。
+
+典型场景：
+
+```text
+Locked Source:    Git
+Locked Revision:  Git Commit
+Effective Source: Path
+```
+
+此时不得直接比较 Git Commit 与 Content Revision。
+
+## 3.5 临时 Local Override
+
+`Bender.local` 把 Git Dependency 临时替换为 Path，而 Lockfile 仍记录 Git Source 时：
+
+- 必须识别 Effective 与 Locked 不一致；
+- 不得把 Git Revision 解释为 Content Revision；
+- 普通读取命令不得静默重写 Lockfile；
+- 严格校验模式不得把该依赖报告为“已锁定且一致”；
+- 普通开发模式保留 Bender 已有行为，但必须给出明确诊断。
+
+建议在 Verification 结果中单独表达 `SourceMismatch`（见 [04-cli](./04-cli.md)）。
+
+## 3.6 持久化 Override
+
+用户通过合法操作明确把有效 Path Dependency 持久化到 Lockfile 时：
+
+- 使用 Path Source；
+- 计算 Content Revision；
+- Lockfile 中 Source 与 Revision 类型匹配；
+- 后续能够验证当前 Path 内容。
+
+## 3.7 `Bender.local` 与 Revision 独立性
+
+`Bender.local` 不参与独立 Content Revision 计算。
+父 Package 的 Override 配置不得改变子 Package 自身的 Content Revision。
+只有 Package 自身受管理内容变化时，其 Content Revision 才变化。
+
+## 3.8 Snapshot 行为
+
+### 3.8.1 基本原则
+
+必须检查目标版本 Bender 的 Snapshot 实现及现有语义（上游 Issue #324 讨论过 Snapshot 改变 Source URL 的问题）。
+如果 Snapshot 允许接受本地依赖的当前内容状态，则应支持为相应 Path Dependency 计算新的 Content Revision。
+
+### 3.8.2 内容更新与来源更新分离
+
+接受既有 Path Dependency 的新 Content Revision 时：
+
+- 可以更新 `revision`；
+- 不得仅因 Revision 更新而改变 `source.Path`；
+- 不得把 Path Dependency 自动转换为 Git Dependency；
+- 不得仅因 Package 位于 Git 仓库中就使用 Git Commit；
+- 不得修改子 Package 自身的 `Bender.lock`。
+
+```yaml
+# 接受当前内容前
+router:
+  revision: sha256-v1:old_digest
+  source:
+    Path: ip/router
+
+# 接受当前内容后
+router:
+  revision: sha256-v1:new_digest
+  source:
+    Path: ip/router
+```
+
+来源必须保持一致，除非用户显式修改来源，或现有命令语义本身要求转换。
+
+### 3.8.3 实现边界
+
+不得为支持 Path Content Revision 而重新定义现有 Snapshot 对 Git Dependency 的处理。
+如果现有 Snapshot 只支持特定依赖类型，通过源码分析确定扩展方式；Path 的具体 CLI 接口见
+[08-risks](./08-risks.md) Q2。
+
+## 3.9 Lockfile 确定性与可移植性
+
+### 3.9.1 确定性
+
+相同依赖解析结果和相同 Path 内容应生成一致的 Lockfile 内容。不得因以下原因产生无意义变化：
+
+- HashMap 遍历顺序；
+- 并行 Revision 计算完成顺序；
+- 文件系统遍历顺序；
+- 当前时间、随机值；
+- 临时文件路径。
+
+优先复用 Bender 现有稳定序列化机制（`BTreeMap`、`serde_yaml_ng`）。
+
+### 3.9.2 不引入绝对路径
+
+Content Revision 逻辑不得把本地绝对路径写入 Revision 字符串或 Canonical Encoding。
+更新 Revision 时不得额外改变 Bender 对依赖路径的现有表示。
+
+### 3.9.3 可移植性前提
+
+原“移动 Package 后 Revision 不变”的保证需补充前提：
+
+> 当 Package 的全部受管理文件原始字节及规范化相对路径保持一致时，Content Revision 不变。
+
+如果 `Bender.lock` 本身包含绝对路径，或移动后重新生成了不同内容的 Lockfile，Revision 可能变化。
+这与“用 Lockfile 原始字节参与 Hash”的设计一致。
+
+v1 不修改现有 Bender 的路径序列化协议，也不引入 Lockfile Semantic Hash。
+
+### 3.9.4 无变化不重写
+
+新旧 Lockfile 原始字节完全相同时跳过替换；只有 Path Revision 变化时不得引入无关格式调整。
+如果现有 Bender 序列化无法保证这一点，记录具体限制，并优先避免新增模块引入更多不确定性。
+
+## 3.10 写入安全
+
+- 所有依赖解析与 Content Revision 计算成功后，才允许写入；
+- 任一 Path Dependency 计算失败，整个更新失败；
+- 失败不得破坏已有 Lockfile；
+- 临时文件 + 同目录原子 Rename；
+- 复用 Bender 的文件锁/并发控制（`src/lock.rs` 的 `FsLock`）；
+- 内容相同不修改文件内容或时间戳。
+
+> 当前 `write_lockfile()`（`src/lockfile.rs`）直接 `File::create`，不是原子写；
+> `snapshot` 绕过它直接写文件。两处都要统一改造，见 [05-implementation](./05-implementation.md)。
+
+## 3.11 Legacy 迁移
+
+旧 Lockfile 的 `revision: null`：
+
+- 普通模式允许使用并警告；
+- 严格模式拒绝；
+- 显式 `bender update` 后自动迁移为 `sha256-v1:`；
+- 读取 Lockfile 时不得自动迁移；
+- 不得静默把 `null` 替换为计算值。
+
+迁移不需要额外命令或配置文件。
+
+## 3.12 多级依赖与子 Lockfile 独立性
+
+依赖图 `A -> B -> C`，B、C 均为 Path：
+
+```text
+B/Bender.lock:  C -> c1
+A/Bender.lock:  B -> b1, C -> c2
+```
+
+计算 B 的 Revision 只需要 `B/Bender.yml`、B 自有源文件/include、`B/Bender.lock`，
+不需要读取 C 的源码，也不需要计算 C 的 Revision。因此 **Revision 计算不要求拓扑顺序**；
+依赖解析仍需要处理依赖图。
+
+C 变化后在 A 中 Update，A 的 Lock 可以记录 `C: c2`，而 B 自己的 Lock 仍是 `C: c1`。
+这是合法状态：
+
+- A 的 Lock 描述 A 当前实际使用的依赖；
+- B 的 Lock 描述 B 作为 Root 时独立锁定的版本；
+- B 的 Lock 不决定 A 的全局解析结果。
+
+在 A 中校验时：
+
+- 校验 B 的 Actual 是否为 `b1`；
+- 校验 C 的 Actual 是否为 `c2`；
+- B 的 Lock 作为 B 的内容参与 Hash；
+- 不检查 B 的 Lock 中 `c1` 是否与 C 当前状态一致。
+
+`register_dependencies_in_lockfile()`（`src/resolver.rs`）对 Path Source 不读取 `revision`，
+这是正确的；Content Revision 不能当 Git hash 用。
+
+## 3.13 循环依赖与内容自引用
+
+不允许 `A -> B -> A`、`A -> B -> C -> A`。复用现有依赖图检查；若不能在写 Lockfile 前可靠检测，
+增加 DFS/拓扑排序。建议错误：
+
+```text
+Error: cyclic package dependency detected.
+
+Dependency cycle:
+  package_a
+    -> package_b
+    -> package_c
+    -> package_a
+```
+
+Engine 自身不得递归计算依赖 Package 的 Revision，因此不会引入 Hash 递归。
+还必须确保不同 Package 不通过重叠的受管理文件集合形成隐式自引用，
+例如子 Package 不得通过 Include Directory 收集父 Package 正在生成的 Lockfile。
+
+## 3.14 与旧版 Bender 的兼容性
+
+| 兼容类型 | 含义 |
+| :--- | :--- |
+| Format Compatibility | 旧版能否读取含 Content Revision 的 Lockfile |
+| Semantic Compatibility | 旧版能否正确执行 Content Revision 校验 |
+
+即使旧版能解析 `revision: sha256-v1:...`，也不代表能正确校验 Path Dependency。必须实测：
+
+- 能否读取新格式；
+- 是否忽略 Path Dependency 的 Revision；
+- 是否在 Update 时把它重置为 `null`；
+- 是否错误地当 Git Revision 使用。
+
+不得把 YAML 格式兼容等同于行为兼容。依赖 Content Revision 的工程必须使用支持该功能的 Bender 版本。

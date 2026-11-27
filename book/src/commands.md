@@ -10,6 +10,51 @@ The `bender init` command creates a [`Bender.yml`](./manifest.md) manifest in th
 See [Initialization](./workflow/init.md) for a walkthrough.
 
 
+## `revision` --- Calculate standalone package content identity
+
+```sh
+bender revision
+bender revision --files
+bender -d ip/router revision
+```
+
+Prints one `sha256-v1:<64 lowercase hex digits>` line. `--files` instead lists the
+normalized package-relative input paths in hash order, one per line (filenames
+containing newlines therefore span multiple display lines). Calculation completes
+before output; failure returns a nonzero status and no normal output.
+
+Inputs are the raw bytes of `Bender.yml`, explicitly declared sources from **all**
+targets, all regular files recursively collected from the package's own include
+directories, and `Bender.lock` when present. Missing and empty lockfiles differ;
+the lockfile is hashed as bytes, without parsing or validating its dependencies.
+`-t` / `--target` is accepted for workflow compatibility and does not filter inputs.
+
+For `external_flists`, v1 hashes **only the `.f` file's raw bytes**. It does not
+expand the list, scan its include directories, or require its referenced files.
+Changes to files referenced only by `.f` do not change the revision. A file also
+listed directly in sources or covered by a declared include directory still counts.
+The usual `sources` and `script` commands continue expanding file lists.
+
+The command is read-only and does not resolve, download, or verify dependencies.
+It requires neither Git nor an existing lockfile and ignores `Bender.local` and
+workspace link maintenance. Dependency source changes alone do not change the root
+revision; changing the root lockfile does. This is a content identity, not a build
+hash or a dependency-verification result. Automatic Path locking, `verify` and
+`revision --verify` are planned for subsequent phases and are not implemented yet.
+
+Managed declarations must be relative to the package root. Escaping paths,
+explicit references into nested packages, symlinks within managed paths, special
+files, unreadable files and non-UTF-8 paths are rejected. Implicit include scans
+stop at nested `Bender.yml` boundaries and exclude `.git`, `.bender`, `Bender.local`
+and configured workspace checkout/link paths. Explicit declarations of internal
+paths are rejected. On Windows, conflicting case variants are rejected rather
+than choosing one spelling. Ordinary timestamps and permissions are not hashed.
+
+Keep source files stable during calculation and subsequent builds. The command
+detects common concurrent modifications but does not create an atomic filesystem
+snapshot. The built-in command takes precedence over any `revision` plugin.
+
+
 ## `path` --- Get the path of a checked-out package
 
 The `bender path <PKG>` prints the path of the checked-out version of package `PKG`. One or more package names may be passed.

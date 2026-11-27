@@ -1,0 +1,91 @@
+# Bender Content Revision 开发文档（v1.1）
+
+> 本目录是 **Path Dependency Content Locking** 的唯一开发依据。
+> 已合并原需求文档与 v1.1 修订说明，不再区分 v1.0/v1.1 两份文档。
+
+| 属性 | 内容 |
+| :--- | :--- |
+| 功能名称 | Path Dependency Content Locking |
+| 规范版本 | v1.1 |
+| Revision 格式 | `sha256-v1:<64 lowercase hex>` |
+| 文档状态 | P1 implemented；P2–P4 planned |
+| 目标代码 | Bender `0.32.1`，Rust edition 2024，MSRV 1.89.0 |
+| 开发目标 | 优先满足内部工程的锁定、完整性校验与产物追踪；保留上游贡献能力 |
+
+## 一句话定义
+
+> Content Revision 是对一个 Package **自身受管理内容**（`Bender.yml`、源文件、include 文件、
+> 可选的 `Bender.lock`）做确定性 SHA-256 得到的、不依赖 Git 的身份标识。
+
+三个原则：
+
+- **Identity**：Revision 只描述 Package 自身内容；
+- **Locking**：Lockfile 记录当前工程接受的依赖 Revision；
+- **Verification**：使用依赖时校验实际内容，只有显式 Update/Snapshot 才能接受变化。
+
+## v1.1 关键变更
+
+| ID | 变更 | 落地章节 |
+| :--- | :--- | :--- |
+| CHG-01 | 拆分为 Engine / Locking / Verification 三个子系统，Engine 完全独立 | [05-implementation](./05-implementation.md) |
+| CHG-02 | 默认严格锁定；不引入 `lock: true` 等 Opt-in 配置 | [01-requirements](./01-requirements.md), [04-cli](./04-cli.md) |
+| CHG-03 | 分离 Calculate / Lock / Verify；引入 `VerificationStatus` | [04-cli](./04-cli.md), [05-implementation](./05-implementation.md) |
+| CHG-04 | Snapshot 只更新 `revision`，不得改变 `source.Path` | [03-lockfile](./03-lockfile.md), [04-cli](./04-cli.md) |
+| CHG-05 | 区分 Declared / Locked / Effective Source | [03-lockfile](./03-lockfile.md) |
+| CHG-06 | 本地嵌套 Package 所有权规则，不依赖 Resolver | [02-specification](./02-specification.md) |
+| CHG-07 | Revision 改为 `sha256-v1:`，协议版本覆盖收集与编码规则 | [02-specification](./02-specification.md) |
+| CHG-08 | 新增 `bender revision --verify` | [04-cli](./04-cli.md) |
+| CHG-09 | Lockfile 确定性与可移植性约束 | [03-lockfile](./03-lockfile.md) |
+| CHG-10 | 单命令内 Revision 复用、TOCTOU 边界、性能指标 | [05-implementation](./05-implementation.md), [07-verification](./07-verification.md) |
+| CHG-11 | 结构化诊断、`bender revision --files`（SHOULD） | [04-cli](./04-cli.md), [05-implementation](./05-implementation.md) |
+| CHG-12 | 新增 37 项测试、5 阶段计划、扩展 DoD | [06-plan](./06-plan.md), [07-verification](./07-verification.md) |
+
+## 本次开发确认
+
+- `.f` 只纳入原始字节，不展开其中引用的输入；普通构建命令不变。
+- 不存在旧 `sha256:` 存量，本功能直接采用 `sha256-v1:`。
+- P1 验证与范围见 [10-p1-validation](./10-p1-validation.md)。
+
+## 文档地图
+
+| 文件 | 内容 | 主要读者 |
+| :--- | :--- | :--- |
+| [01-requirements](./01-requirements.md) | 背景、目标、非目标、术语、原则、核心决策 | 所有人 |
+| [02-specification](./02-specification.md) | Hash 输入集合、所有权、路径、编码协议、Revision 格式 | 实现、测试 |
+| [03-lockfile](./03-lockfile.md) | Lockfile 格式、Source 语义、Snapshot、确定性、迁移 | 实现、评审 |
+| [04-cli](./04-cli.md) | 命令行为、校验策略、`revision` / `verify`、诊断 | 实现、评审 |
+| [05-implementation](./05-implementation.md) | 三子系统架构、API、源码落点、原子写、性能 | 实现 |
+| [06-plan](./06-plan.md) | 5 个阶段、前置调研、31 项 DoD、构建命令 | 项目管理 |
+| [07-verification](./07-verification.md) | 原有 85 项 + 新增 37 项测试、Golden Vector、门禁 | 测试、CI |
+| [08-risks](./08-risks.md) | 开放问题、风险、决策记录 | 评审、决策 |
+| [09-appendix](./09-appendix.md) | Rust/Python 参考实现、字节布局示例 | 实现 |
+
+## 阅读路径
+
+- **需求/评审**：01 → 02 → 03 → 04 → 08
+- **实现**：02 → 05 → 03/04 → 09
+- **测试**：02 → 07 → 03/04
+- **项目管理**：06 → 08
+
+## 标记约定
+
+- **MUST / 【规范】**：必须实现；修改会影响 Revision 语义或外部行为。
+- **SHOULD / 【建议】**：推荐做法，可结合源码调整，不改变外部语义。
+- **MAY**：可选，不属于当前交付前置条件。
+- **【待确认】**：开发前需拍板，统一记录在 [08-risks](./08-risks.md)。
+
+## 开发前冻结项
+
+正式实现前应冻结 **Hash Protocol v1**：文件集合收集规则、Package 所有权、路径规范化、
+文件类型规则、文件内容 Hash、Canonical Encoding。它们一旦投入工程使用，修改成本远高于 CLI 或策略调整。
+
+## 本地构建约定
+
+```sh
+export CC=clang
+export CXX=clang++
+cargo build
+cargo test --workspace
+```
+
+系统默认 `g++` 为 9.5，不满足 C++20；本机统一显式使用 clang。

@@ -1,0 +1,176 @@
+# 6. 开发计划
+
+## 6.1 阶段划分
+
+| 阶段 | 目标 | 范围 | 退出标准 |
+| :--- | :--- | :--- | :--- |
+| P1 Standalone Content Revision | 独立内容标识 | 收集、所有权、路径、SHA-256、编码、`sha256-v1`、`bender revision`、Golden Vector | 无 Git/网络/Checkout/Lock 也能计算；与 Resolver 零依赖 |
+| P2 Lockfile Integration | 接入锁定 | Path Revision 序列化、Update、Snapshot、旧格式迁移、确定性原子写、Source/Revision 一致性 | Path 自动锁定；Source 不被误改；旧 Lock 保留；Git 行为不变 |
+| P3 Verification Integration | 建立校验 | Verification Status、默认严格策略、Checkout/Sources/Script/Path、Override、`verify`、`revision --verify` | Mismatch 阻断输出；Strict 完整；Verified Revision 可用 |
+| P4 Regression & Optimization | 兼容与性能 | 多级依赖、Git 回归、Session 复用、性能、文档、`--files` | 全部回归通过；性能归档；用户文档完成 |
+| P5 Optional Upstream | 可选上游贡献 | 独立贡献 Engine、Opt-in 配置、策略调整、SBOM | 不属于内部交付前置条件 |
+
+Phase 1 必须完全独立于 Path Dependency Locking。Phase 5 不得修改已发布的 Protocol v1。
+
+## 6.2 Phase 1 — Standalone Content Revision
+
+- Managed File Collector；
+- Package Ownership（嵌套 Package 本地边界）；
+- Path Normalization；
+- SHA-256 与 Canonical Encoding v1；
+- `sha256-v1:` Revision 类型、严格解析、`RevisionInfo`；
+- `bender revision`（`--files` 为 SHOULD）；
+- Golden Test Vectors + Python 参考实现；
+- 独立性测试 ADD-01..05。
+
+**P1 实现记录**：独立 Engine、`revision`、`--files` 和 Golden Vector 已实现；
+`.f` 按用户决定只纳入原始字节。验证范围与命令见 [P1 验证记录](./10-p1-validation.md)。
+
+**退出**：`cargo test --workspace` 通过；Rust/Python Golden 一致；`bender revision` 在无 Git、无 Lock、
+断网、依赖未 Checkout 的工程中可用；Engine 不引用 Resolver/Checkout/Session。
+
+## 6.3 Phase 2 — Lockfile Integration
+
+- Path Revision 序列化与解析（`sha256-v1:`；旧 `sha256:` 拒绝或显式迁移）；
+- `src/resolver.rs` Path 分支接入 Locking；
+- Update 集成：全部 Path 计算成功后写；
+- Snapshot：只更新 Revision，不改变 Source Path；不转 Git；不改子 Lock；
+- Legacy `null` 迁移；
+- 确定性序列化、内容相同不重写、原子写；
+- Invalid/Unsupported Revision 不静默覆盖；
+- 测试 LOCK、ADD-06..15、ADD-21..26、ADD-33。
+
+**退出**：新 Lock 为 Path 写 `sha256-v1:`；失败保留旧 Lock；移动/重复生成内容一致；Git 回归通过。
+
+## 6.4 Phase 3 — Verification Integration
+
+- `VerificationStatus` 与策略分层；
+- 默认严格校验；
+- Checkout 集成；
+- Sources、Script、Path、Pickle 集成；
+- Local Override：Declared/Locked/Effective Source，`SourceMismatch`；
+- `bender verify` / `--strict`；
+- `bender revision --verify`；
+- Mismatch / Legacy / SourceMismatch 诊断；
+- 测试 ADD-07..15、ADD-27..32、LOCK。
+
+**退出**：Mismatch 时 stdout 无有效脚本/路径；Strict 拒绝未锁定与 Override 不一致；
+`revision --verify` 失败无 Revision 输出、成功与 `revision` 一致。
+
+## 6.5 Phase 4 — Regression & Optimization
+
+- 多级依赖 A/B/C 与子 Lock 独立性；
+- 循环依赖与内容自引用；
+- Git 回归 GIT-01..10；
+- Local Override、checkout_dir、package_links；
+- Session 内 Revision 复用与 Hash 次数统计；
+- 性能 Benchmark；
+- 用户文档与迁移说明（`book/src/` 的 commands/lockfile/dependencies）；
+- `bender revision --files` 调试接口。
+
+**退出**：DEP/GIT/ADD 全部通过；性能数据归档；文档评审通过。
+
+## 6.6 Phase 5 — Optional Upstream
+
+不属于内部版本交付前置条件。根据上游反馈可以：
+
+- 独立贡献 Phase 1；
+- 增加 Opt-in Locking 配置；
+- 调整默认 Verification Policy；
+- 与 SBOM 等功能集成。
+
+原则上不得为适应上游策略修改已经发布的 Content Revision Protocol v1。
+
+## 6.7 开发前置调研
+
+| 项 | 需要确认 | 落点 |
+| :--- | :--- | :--- |
+| 1 | Manifest 如何获得未按 Target 过滤的自有 Sources（含 glob、external flists） | `src/config.rs`、`src/cli.rs` `read_manifest` |
+| 2 | Source Group 嵌套类型、include dirs、`sv/v/vhd` 变体 | `src/config.rs`、`src/src.rs` |
+| 3 | Resolver 如何得到已解析依赖与 Effective Source | `src/resolver.rs` |
+| 4 | Lockfile 数据类型与序列化是否确定性 | `src/config.rs`、`src/lockfile.rs` |
+| 5 | Update 的最佳计算/写入位置 | `src/cmd/update.rs` |
+| 6 | Snapshot 的输入、输出及 Source 转换语义（#324） | `src/cmd/snapshot.rs` |
+| 7 | `Bender.local` 的优先级与持久化行为 | `src/cli.rs` 配置链、resolver |
+| 8 | Path Dependency 当前 Checkout 行为 | `src/sess.rs` `SessionIo::checkout` |
+| 9 | 所有依赖访问命令的共享入口 | `src/sess.rs` `load_locked`/`sources` |
+| 10 | 现有 Verify / Frozen / Locked 机制 | `src/cli.rs`、`src/cmd/*` |
+| 11 | 现有测试的 Git/Path 回归基线 | `tests/`、`tests/run_all.sh` |
+| 12 | 内部是否已存在旧 `sha256:` Lockfile（Q12） | 工程/测试数据 |
+| 13 | `revision`/`verify` 是否与插件命令冲突 | `src/cli.rs` |
+| 14 | 纯 Git 工程是否会被新逻辑扫描 | 性能测试用例 |
+
+**不要在未理解 Source Group 与 Session 架构前重写 Bender Source Parser。**
+
+源码分析结果与本文档候选接口冲突时，调整内部接口或 CLI 接入方式，
+不得静默改变 Content Revision 核心语义。任何影响文件集合、Canonical Encoding 或 Revision 协议的变更，
+必须在正式发布前明确确认并更新协议版本。
+
+## 6.8 Definition of Done（P1 已实现；P2–P4 待实施）
+
+### A. Content Revision Engine（8）
+
+- [x] 实现 Package-owned Source 收集
+- [x] 覆盖所有 Target 与嵌套 Source Group
+- [x] 正确收集 Include Files
+- [x] 支持可选的 `Bender.lock`
+- [x] 实现确定性 Canonical Encoding v1
+- [x] 通过 Rust/Python Golden Test Vector
+- [x] Engine 可独立于 Resolver/Checkout 使用
+- [x] Revision 协议具有明确版本标识（`sha256-v1:`）
+
+### B. Lockfile Integration（7）
+
+- [ ] Path Dependency 自动生成 Content Revision
+- [ ] 复用原有 `revision` 字段
+- [ ] 支持旧版 Lockfile 迁移
+- [ ] Update 失败时保留旧 Lockfile
+- [ ] 保持 Git Revision 原有行为
+- [ ] 所有新增 Lockfile 写入路径保持 Source 与 Revision 类型一致
+- [ ] 纯 Git 工程不产生无必要的源文件扫描
+
+### C. Verification & CLI（8）
+
+- [ ] Checkout 强制校验已锁定的 Path Dependency
+- [ ] Sources 和 Script 在校验后输出
+- [x] 实现只读 `bender revision`
+- [ ] 实现 `bender verify` 与严格模式
+- [ ] Revision Mismatch 不触发自动 Update
+- [ ] Locking 与 Verification Policy 完全解耦
+- [ ] 临时 Local Override 不被报告为已锁定且一致
+- [ ] `bender revision --verify` 可直接供构建系统使用
+
+### D. Correctness & Quality（8）
+
+- [ ] 验证多级依赖与子 Lockfile 独立性
+- [ ] 检测循环依赖及内容自引用
+- [ ] 通过既有 Git 功能回归测试
+- [ ] 完成性能与内存 Benchmark
+- [ ] 完成用户文档及迁移说明
+- [x] 嵌套 Package 所有权边界明确且可测试
+- [ ] 默认严格锁定满足内部工程需求
+- [ ] 后续可在不改变 Hash 协议的前提下增加 Opt-in 策略
+
+## 6.9 提交策略
+
+- P1 独立提交：Engine + 单元测试 + `revision`；
+- P2 按“解析 → update → snapshot → 原子写”拆分；
+- P3 按命令逐个接入，每个命令附集成测试；
+- P4 回归、性能、文档单独提交；
+- 每个提交保持 `cargo test --workspace`、`cargo clippy` 通过。
+
+## 6.10 本地构建与测试
+
+```sh
+export CC=clang
+export CXX=clang++
+
+cargo build
+cargo build --no-default-features
+cargo test --workspace
+cargo clippy
+cargo fmt --check
+NO_COLOR=1 BENDER="$PWD/target/debug/bender" tests/run_all.sh
+```
+
+系统默认 `g++` 为 9.5，不满足 C++20；本机统一显式使用 clang。

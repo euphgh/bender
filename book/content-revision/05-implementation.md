@@ -1,0 +1,273 @@
+# 5. 实现设计
+
+> 本章是建议实现，模块名可调整；第 2–4 章的外部语义不能改。
+
+## 5.1 三个子系统
+
+| 子系统 | 职责 | 禁止依赖 |
+| :--- | :--- | :--- |
+| A. Content Revision Engine | 文件收集、路径规范化、文件 Hash、Canonical Encoding、Revision 生成/解析、独立查询 | Resolver、Checkout、Lockfile 更新、Verification Policy、Root 依赖解析结果 |
+| B. Content Locking | 为 Effective Path Dependency 计算 Revision、写入 Lockfile、迁移旧格式、维护 Update/Snapshot 写入路径 | 不决定何时拒绝不匹配依赖 |
+| C. Content Verification | 读取 Expected、获取 Actual、比较、应用策略、生成诊断、接入命令 | 不修改内容，不写 Lockfile |
+
+```text
+        Content Revision Engine
+          /                  \
+         v                    v
+ Content Locking        Content Verification
+         |                    |
+         v                    v
+  Lockfile Writer       Dependency Access
+```
+
+禁止形成：
+
+```text
+Content Revision Engine -> Dependency Resolver -> Checkout -> Content Revision Engine
+```
+
+Engine 必须在没有 Git、没有网络、没有依赖 Checkout、没有 `Bender.lock` 的环境中独立工作。
+三者可以使用同一个 Rust Module，但不得把计算、写入、校验策略混在单个函数中。
+不要求拆成独立 Crate。
+
+## 5.2 模块划分
+
+```text
+src/content_revision/
+├── mod.rs        // 对外接口
+├── collect.rs    // 受管理文件收集、嵌套 Package 边界
+├── path.rs       // 路径规范化、边界、symlink/特殊文件检查
+├── hash.rs       // 文件 Digest + Canonical Encoding v1
+├── revision.rs   // ContentRevision / RevisionInfo / 解析与 Display
+├── lock.rs       // Content Locking：计算并写入 Locked 结构
+├── verify.rs     // VerificationStatus 与 Expected/Actual 比较
+└── tests.rs      // 单元测试（或各模块内 #[cfg(test)]）
+```
+
+`src/lib.rs` 添加 `pub mod content_revision;`；
+`src/cmd.rs` 添加 `pub mod revision;`、`pub mod verify;`。
+
+## 5.3 依赖变更
+
+- 新增 `sha2 = "0.10"`；当前 `Cargo.lock` 没有 `sha2`，只有 `blake2`。不能用 BLAKE2 替代协议要求。
+- 复用已有依赖：`walkdir`、`tempfile`、`miette`/`thiserror`、`indexmap`、`serde_yaml_ng`。
+- hex 编码用 `std::fmt::Write` + `{:02x}`，避免新增 crate。
+- 确认 `sha2 0.10` 与 MSRV 1.89 兼容。
+
+## 5.4 核心数据类型
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ContentRevision {
+    digest: [u8; 32],
+}
+
+impl ContentRevision {
+    pub fn from_digest(digest: [u8; 32]) -> Self;
+    pub fn as_bytes(&self) -> &[u8; 32];
+}
+
+impl std::fmt::Display for ContentRevision { /* sha256-v1:<hex> */ }
+impl std::str::FromStr for ContentRevision { /* 严格校验 */ }
+```
+
+```rust
+pub struct RevisionInfo {
+    pub algorithm: HashAlgorithm,   // Sha256
+    pub protocol_version: u32,      // 1
+    pub digest: [u8; 32],
+}
+
+pub struct ManagedFile {
+    /// 用于确定性 Hash；`/` 分隔、相对 Package Root
+    pub relative_path: String,
+    /// 仅用于文件读取；不得参与 Hash
+    pub absolute_path: PathBuf,
+}
+```
+
+Lockfile 侧保持 `LockedPackage.revision: Option<String>`，在 Locking/Verification 模块中转换为
+`ContentRevision`。v1 不要求重构全部 Git Revision 代码。
+
+```rust
+pub enum SourceKind { Git, Path, Registry }
+
+pub enum VerificationStatus {
+    Match,
+    Mismatch {
+        expected: ContentRevision,
+        actual: ContentRevision,
+    },
+    Unlocked,
+    /// v1.1 扩展：Locked/Effective Source 类型不一致
+    SourceMismatch {
+        locked: SourceKind,
+        effective: SourceKind,
+    },
+}
+```
+
+文件不可读、Revision 非法、Package 不存在等通过 `Result::Err` 返回，不伪装成正常 Status。
+
+## 5.5 操作模型与核心接口
+
+| 操作 | 输入 | 输出 | 副作用 |
+| :--- | :--- | :--- | :--- |
+| Calculate | Package | ContentRevision | 无 |
+| Lock | Package + Lockfile Context | 新的 Locked Revision | 允许更新当前 Root Lockfile |
+| Verify | Package + Expected Revision | VerificationStatus | 无内容修改 |
+
+Engine 只负责 Calculate；Locking 只在显式写入路径调用；Verification 不写文件。
+
+```rust
+// Engine：独立、只读
+pub fn collect_managed_files(
+    package_root: &Path,
+    manifest: &Manifest,
+) -> Result<Vec<ManagedFile>>;
+
+pub fn hash_managed_files(files: &[ManagedFile]) -> Result<ContentRevision>;
+
+pub fn calculate_content_revision(
+    package_root: &Path,
+    manifest: &Manifest,
+) -> Result<ContentRevision>;
+```
+
+P1 实际对外入口为 `calculate(package_root)` 与 `calculate_content_revision(package_root)`。
+Engine 复用 `PartialManifest`/`PartialSources` 与现有验证、glob 逻辑；解析前单独保留 `.f`
+字面路径，阻止其展开。内部收集函数接收该 Manifest 及 `.f` 路径列表，避免外部调用误传
+用于构建的、已经展开 `.f` 的 Source Group。`calculate` 同时返回排序后的文件列表。
+
+`collect_managed_files` 不接收 Resolver 的 excluded roots；嵌套 Package 边界由本地 `Bender.yml`
+判定（2.5）。`workspace.checkout_dir` 与 `package_links` 从 `Manifest.workspace` 读取并排除。
+
+```rust
+// Verification：策略无关
+pub fn verify_content_revision(
+    package_root: &Path,
+    manifest: &Manifest,
+    expected: Option<&ContentRevision>,
+    locked_source: SourceKind,
+    effective_source: SourceKind,
+) -> Result<VerificationStatus>;
+```
+
+```rust
+// Locking：仅由 update/snapshot 等显式写入路径调用
+pub fn lock_path_package(
+    package_root: &Path,
+    manifest: &Manifest,
+) -> Result<ContentRevision>;
+// 由 Locking 子系统调用，结果写回 LockedPackage.revision。
+```
+
+`calculate_content_revision()` 必须是独立只读操作，不要求已完成依赖解析的 Session。
+
+## 5.6 与现有代码的落点
+
+| 文件/位置 | 现状 | 需要的改动 |
+| :--- | :--- | :--- |
+| `src/config.rs` `Manifest`/`Sources`/`SourceFile` | 保留所有 Target 下的源文件与 include dirs | 只读遍历；不新增解析器 |
+| `src/config.rs` `LockedPackage.revision` | `Option<String>` | 保持；Path 分支存 `sha256-v1:...` |
+| `src/config.rs` `LockedSource` | `Path`/`Git`/`Registry` | 不变；按类型决定 Revision 与校验 |
+| `src/resolver.rs` Path 分支 | `LockedPackage { revision: None, .. }` | 调用 Locking 计算 Content Revision |
+| `src/resolver.rs` `register_dependencies_in_lockfile` | Path Source 不读取 revision | 保持；不得当 Git hash 用 |
+| `src/lockfile.rs` `write_lockfile()` | `File::create` 直接覆盖 | 序列化比较；临时文件 + 原子 rename |
+| `src/lockfile.rs` `read_lockfile()` | 把 Path 转为绝对路径 | Hash 时重新相对化，绝不能用绝对路径 |
+| `src/cmd/update.rs` `run_plain()` | 写 Lockfile 后 checkout | 写前确保所有 Path Revision 已计算；选择性语义见 Q3 |
+| `src/cmd/snapshot.rs` | 自己读/写 Lockfile，Path 写 `None` | 复用 `write_lockfile`；Path 写 Content Revision，Source 不变 |
+| `src/sess.rs` `Session::load_locked()` | 加载锁定依赖 | 可放共享校验入口（注意命令差异） |
+| `src/sess.rs` `SessionIo::checkout()` Path 分支 | 直接返回路径 | 校验后再返回 |
+| `src/cli.rs` `Commands` | 17 个命令 + 插件 | 新增 `Revision`、`Verify`；`revision` 提前分发 |
+| `src/cli.rs` Lockfile 缺失的隐式 update | 多数命令会触发 | `verify`/`revision --verify` 必须拦截 |
+| `src/cmd/revision.rs` | 不存在 | 新增：单行 Revision；`--verify`、`--files`、`--json`（MAY） |
+| `src/cmd/verify.rs` | 不存在 | 新增：默认/严格校验 |
+| `src/cmd/path.rs` | 打印前可能 checkout | 打印前校验目标 Path 依赖 |
+| `src/cmd/sources.rs` / `script.rs` | 先构造结果再写 stdout | 写 stdout 前完成校验 |
+| `src/diagnostic.rs` | `W01`–`W18` | 新增 Legacy/SourceMismatch 警告与稳定错误 code |
+| `Cargo.toml` | 无 `sha2` | 添加 `sha2 = "0.10"` |
+
+## 5.7 命令接入流程
+
+```text
+main()
+├── Init / Completion              → 提前返回
+├── 定位 root_dir
+├── read_manifest(root_dir)        → Manifest（路径已 prefix 为绝对路径）
+├── Revision（无 --verify）        → 计算 Root Revision 并退出（不解析 lock、不建 Session；自身 lock 原始字节仍参与 Hash）
+├── load_config / Session::new
+├── 读 Bender.lock（若存在）
+├── Verify / Revision --verify 且 lock 缺失 → 报错退出（不隐式 update）
+├── Update / 隐式 update / 直接使用 lock
+├── sess.load_locked()
+├── 校验 allowlist                  → verify_path_dependencies(&sess, &locked)
+├── Revision --verify              → 严格校验后输出 Root Revision
+└── 分发子命令
+```
+
+校验 allowlist：`checkout`、`sources`、`script`、`path`、`pickle`、`verify`、`revision --verify`。
+不要无条件放进 `SessionIo::sources()`：`snapshot` 也调用它，而 snapshot 是接受变化的流程。
+
+## 5.8 Lockfile 原子写
+
+```rust
+pub fn write_lockfile(locked: &Locked, path: &Path, root_dir: &Path) -> Result<()> {
+    let bytes = serde_yaml_ng::to_string(&adapted(locked, root_dir))?;
+    if let Ok(existing) = std::fs::read(path) {
+        if existing == bytes.as_bytes() {
+            return Ok(()); // 内容相同：不落盘、不改时间戳
+        }
+    }
+    let parent = path.parent().unwrap();
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(bytes.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?; // 同目录 rename
+    Ok(())
+}
+```
+
+`persist` 在 Windows 上目标已存在时行为不同，需要平台分支或 `persist_noclobber`，并加测试（Q7）。
+并发写配合 `FsLock`（`src/lock.rs`）。
+
+## 5.9 性能、缓存与 TOCTOU
+
+复杂度 `O(B + N log N)`：读文件 Hash 占主导。要求：
+
+- 流式读取，固定 buffer，不整体载入内存；
+- 只保留路径和 32 字节 Digest；
+- **单次命令内**每个唯一 Path Package 原则上只 Hash 一次；
+- 多阶段访问复用已验证状态（Resolve → Verify → Collect Sources → Generate Script 不应重复全量 Hash）；
+- 不允许每读一个 Source File 就重算整个 Package Revision；
+- Cache Key 不能只用包名，建议 canonical Package Root + Manifest 摘要；
+- 同一 Package 在命令期间被修改 → 失效缓存或终止；
+- v1 不做跨命令持久化缓存；
+- 禁止用 mtime/size 判断内容未变；
+- 允许并行 Hash 不同文件，但编码顺序固定；v1 先串行；
+- 纯 Git 工程不得扫描 Git Package 源文件；
+- 校验发生在依赖访问/命令输出之前的统一阶段，新访问路径不得绕过。
+
+并发修改检测：读前/读后比较关键元数据（长度、mtime、inode），异常返回 `ConcurrentModification`。
+这只能检测常见情况，不提供原子快照保证。Verification 只能证明**读取时**内容符合 Expected；
+验证完成到 EDA 工具实际读取之间仍可能变化。不宣称 Package 被物理冻结；调用者需保证构建期间源码稳定。
+
+## 5.10 平台注意事项
+
+- Windows：路径分隔符统一为 `/`；`dunce::canonicalize` 处理 `\\?\` 前缀。
+- Windows：不同拼写在大小写折叠后冲突时保守报错；编码不改变原始大小写，见 Q6。
+- Unix 非 UTF-8 文件名：`to_str()` 失败必须报 `InvalidPathEncoding`，不能 lossy 转换。
+- 换行：二进制读取，不转换 CRLF。
+- 权限：只影响可读性，不参与 Hash。
+
+## 5.11 不要做的事
+
+- 不要重新实现 Manifest/SourceGroup 解析器；
+- 不要把绝对路径、`..` 或 symlink 解析结果写入 Hash 输入；
+- 不要用 mtime/size 做“内容未变”的捷径；
+- 不要在 Mismatch 时自动 update/checkout；
+- 不要在 `bender revision` 里解析 Lockfile 的依赖语义、解析依赖或访问网络；自身 Lockfile 原始字节必须读取并参与 Hash；
+- 不要修改子 Package 的 Lockfile；
+- 不要把 Content Revision 当 Git hash；
+- 不要把 Verification Policy 写进 Engine；
+- 不要为了支持 Path Revision 改变 Snapshot 的 Git 语义。
