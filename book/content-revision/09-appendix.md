@@ -117,6 +117,10 @@ if __name__ == "__main__":
 
 ## 9.4 快速检查清单
 
+- [ ] Filelist 原始字节和现有 Parser 识别的自有 Source/Include 均纳入 Hash，所有 Target 一致处理
+- [ ] Filelist 引用遵循现有所有权、路径、文件类型、去重规则；不新增 EDA Parser
+- [ ] Q1 修订后重跑 FLIST、Golden Vector 和 P1 回归，旧开发版相关 Revision 重新计算
+
 - [ ] Domain 只含一个 NUL，Format Version = 1
 - [ ] 文件按 UTF-8 字节序排序，路径用 `/`
 - [ ] 单文件 Digest 为 32 字节二进制，不是 hex

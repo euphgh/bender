@@ -1,7 +1,7 @@
 # 2. 技术规范：Content Revision Protocol v1
 
 > 本章是协议核心。实现必须逐字节一致，否则同一 Package 在不同版本 Bender 中会得到不同 Revision。
-> 本章的规则一经投入工程使用即冻结；修改必须升级协议版本。
+> 本章的规则一经正式冻结或作为稳定协议投入工程使用，语义修改必须升级协议版本。当前 Q1 修订发生在未发布的内部开发阶段，继续使用 `sha256-v1:`；旧 P1 的 Filelist 收集语义被替代，相关 Revision 必须重新计算。
 
 ## 2.1 计算模型
 
@@ -9,15 +9,16 @@
 
 ```text
 R(P) = SHA256( Encode(F_P) )
-F_P  = F_M ∪ F_S ∪ F_I ∪ F_L        // 去重后的受管理文件集合
+F_P  = F_M ∪ F_S ∪ F_I ∪ F_L ∪ F_E  // 去重后的受管理文件集合
 ```
 
 | 集合 | 定义 |
 | :--- | :--- |
 | \(F_M\) | Package 自身的 `Bender.yml` |
-| \(F_S\) | Package 自身声明的所有源文件 |
-| \(F_I\) | Package 自身管理的 Include Files |
+| \(F_S\) | Package 自身直接声明及 Bender 解析 Filelist 得到的所有自有源文件 |
+| \(F_I\) | Package 自身管理的 Include Files（含 Filelist 解析出的 Include Directory） |
 | \(F_L\) | Package 自身的 `Bender.lock`（如果存在） |
+| \(F_E\) | `external_flists` 声明及现有 Parser 支持的解析过程实际消费的 Filelist 文件本身 |
 | \(F_P\) | 完整且去重后的 Hash 输入文件集合 |
 
 无论是否存在 `Bender.lock`，都使用同一模型；不得根据 Lockfile 是否存在切换 Revision 类型。
@@ -64,17 +65,28 @@ sources:
 
 **Content Revision 标识 Package，而不是某一次 Target 下的构建。**
 
-**首版已确认规则（2026-11-27）**：`external_flists` 声明的 `.f` 文件按字面路径纳入，
-Hash 其原始字节；Content Revision 不展开 `.f`，不因该声明收集其中引用的源文件、
-include 目录或其他输入，也不要求这些引用已经存在。普通 `sources` / `script` 的展开行为不变。
-如果引用文件另外被 sources 或 include 目录收集，则仍按该独立声明参与 Hash。
-因此，仅修改 `.f` 所引用但未被其他声明纳入的文件，不会改变 Revision。
-这一取舍是 Protocol v1 的文件集合语义；未来纳入展开内容需升级协议版本。
+### 2.3.1 External Filelists（Q1）
+
+**【规范】** Content Revision 标识 Bender 管理的 Package 内容，而不是 Git 跟踪的文件树。External Filelist 是一种已有源文件声明机制；直接声明、glob 和 Filelist 引用的自有文件应具有一致的内容覆盖。Manifest/Filelist 原始字节仍参与 Hash，不要求不同声明方式产生相同 Revision。
+
+- `external_flists` 声明的 Filelist 文件本身按原始字节纳入 Hash；保留现有 Bender 对 Filelist 路径的解释。
+- 必须复用 Bender 现有 Filelist Parser，收集其识别的 Source Files；解析出的 Include Directories 按 §2.4 的相同规则收集。Define、编译顺序及其他 Filelist 文本通过原始字节覆盖。
+- 递归遍历所有 Source Group，处理所有 Target 下的 Filelist，不依据当前 Target 筛选。
+- 嵌套 Filelist 仅在现有 Parser 支持时按其语义展开；解析实际消费的每个 Filelist 本身均纳入 Hash。不得新增独立 EDA 方言 Parser。
+- Filelist 本身、解析出的 Source File 和显式 Include Directory 均须遵守 §2.5、§2.7–2.9 的所有权、内部目录、路径规范化、文件类型和 symlink 限制；解析后的源文件按显式声明处理，Include Directory 内的扫描按隐式收集处理。跨 Package 或越界引用必须报错。
+- 缺失、不可读的 Filelist、已识别 Source 或显式 Include Directory，以及现有 Parser 返回的解析错误，必须使计算失败；不得静默忽略已识别输入或退回仅 Hash Filelist。
+- 与普通 Source、Include 或其他 Filelist 重复引用的规范化路径只进入集合一次。
+- Parser 未支持的语法遵循现有 Bender 语义，不自行扩展。若现有 Parser 忽略未知路径型语法，必须明确记录覆盖限制，不宣称完整 EDA 输入校验；是否增加严格诊断可另行评估。
+- 复用解析能力不等于调用完整构建流程；Engine 仍须独立于 Resolver、Checkout、网络和父 Package 配置，不执行生成器或修改文件。普通 sources/script 行为不因本功能改变。
+
+**示例**：`sources.f` 声明 `rtl/router.sv` 和 `+incdir+include`，则 Filelist 原始字节、Router RTL 及按 §2.4 收集的 include 内容均参与 Hash。即使 RTL 只通过 Filelist 声明，修改它也应改变 Revision。
+
+本规则替代 P1 初版的“仅 Hash .f 原始字节、不展开”方案。由于尚未正式冻结，本次仍采用 `sha256-v1:`，Canonical Encoding 不变；旧开发版相关 Revision 不具备兼容保证，须重新计算。
 
 ## 2.4 Include Files
 
 `include_dirs`（Source Group 内）与 `export_include_dirs`（Package 级）都支持 Target 条件，
-必须纳入计算。v1 采用保守的目录扫描，不解析 `` `include `` 语句。
+必须纳入计算。Filelist Parser 识别的 Include Directory 也按本节处理。v1 采用保守的目录扫描，不解析 `` `include `` 语句。
 
 | ID | 要求 |
 | :--- | :--- |
@@ -113,8 +125,8 @@ Content Revision Engine 以**当前 Package Root** 为文件收集边界。所�
 
 | 类型 | 说明 |
 | :--- | :--- |
-| Explicit Source | Manifest 明确声明的源文件 |
-| Implicit Include File | Include Directory 递归扫描得到的文件 |
+| Explicit Source | Manifest 直接声明或经现有 Filelist Parser 识别的源文件，以及 Filelist 本身 |
+| Implicit Include File | 直接声明或 Filelist 解析出的 Include Directory 递归扫描得到的文件 |
 
 两类来源分别处理，最终合并去重。
 
@@ -230,7 +242,7 @@ tb/router_tb.sv
 - 序列化统一使用 `/`；
 - 不做大小写转换；
 - 不做 Unicode 归一化；
-- 拒绝 Manifest 中显式声明的绝对受管理路径，包括环境变量展开后的绝对路径；
+- 拒绝 Manifest 或 Filelist 中显式声明的绝对受管理路径，包括环境变量展开后的绝对路径；
 - Bender 解析器内部生成的绝对路径仅用于读取，编码前转为包内相对路径；
 - 检测并拒绝逃逸 Package Root 的路径；
 - 检测嵌套 Package 或其他 Package 拥有的文件。
@@ -355,7 +367,7 @@ sha256-v1:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 
 ### 2.12.2 协议版本覆盖范围
 
-`v1` 同时覆盖以下六类规则，任何一类变化都必须升级协议版本：
+`v1` 同时覆盖以下六类规则，正式冻结后任何一类语义变化都必须升级协议版本：
 
 1. 文件集合收集规则；
 2. Package 所有权规则；
@@ -364,7 +376,7 @@ sha256-v1:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 5. 文件内容 Hash 算法；
 6. Canonical Encoding。
 
-不允许文件收集规则变化后，继续把不同计算语义标记为同一协议版本。
+正式冻结后不允许文件收集规则变化仍标记为同一协议版本。Q1 是冻结前的内部修订例外，不为旧 P1 草案语义提供兼容保证；不得将此例外延伸至正式发布后的协议变更。
 外部字符串的 `v1` 与内部编码的 Format Version `1` 必须保持一致。
 
 ### 2.12.3 旧 `sha256:` 格式
@@ -391,6 +403,9 @@ Digest 编码、文件集合收集语义。必须修改时定义新协议版本�
 | 空 `Bender.lock`（0 字节） | 进入集合，Digest = `SHA256("")` |
 | 空 Package（只有 `Bender.yml`） | 1 条 File Record |
 | 同一文件被多组声明 | 去重后只 Hash 一次 |
+| 仅经 Filelist 声明的自有 RTL 或 Include File 变化 | Revision 变化 |
+| Filelist 引用已识别但缺失或越界的源文件 | 报错 |
+| Filelist 原始字节变化、解析集合不变 | Revision 变化 |
 | Include Directory 为空 | 不产生记录 |
 | Include Directory 覆盖嵌套 Package | 不收集子 Package |
 | 显式引用嵌套 Package 文件 | 报错 |

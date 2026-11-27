@@ -8,7 +8,7 @@
 | 功能名称 | Path Dependency Content Locking |
 | 规范版本 | v1.1 |
 | Revision 格式 | `sha256-v1:<64 lowercase hex>` |
-| 文档状态 | P1 implemented；P2–P4 planned |
+| 文档状态 | P1 初版已实现；Q1 修订待实现与复验；P2–P4 planned |
 | 目标代码 | Bender `0.32.1`，Rust edition 2024，MSRV 1.89.0 |
 | 开发目标 | 优先满足内部工程的锁定、完整性校验与产物追踪；保留上游贡献能力 |
 
@@ -42,7 +42,7 @@
 
 ## 本次开发确认
 
-- `.f` 只纳入原始字节，不展开其中引用的输入；普通构建命令不变。
+- Q1 已确认（修订）：`external_flists` 的 `.f` 原始字节及 Bender 现有解析机制识别的包内 Source/Include 内容均纳入 Hash，所有 Target 一致处理；不新增 EDA Filelist Parser，普通构建行为不变。见 [§2.3](./02-specification.md#23-source-files)。当前仍为内部开发、协议尚未正式冻结，继续使用 `sha256-v1:`；旧 P1 结果须按修订规则重新计算和验证。
 - 不存在旧 `sha256:` 存量，本功能直接采用 `sha256-v1:`。
 - Q2–Q5 已确认：Snapshot 保留原 Git 工作流（[§3.8](./03-lockfile.md#38-snapshot-行为)）；选择性 Update 复用 `keep_locked`（[§4.3](./04-cli.md#43-bender-update)）；Lockfile 提交后 Checkout 失败不回滚（[§3.10](./03-lockfile.md#310-写入安全)）；Root Revision 反映自身 Lockfile（[§4.8](./04-cli.md#48-bender-revision)）。
 - P1 验证与范围见 [10-p1-validation](./10-p1-validation.md)。
@@ -77,7 +77,7 @@
 
 ## 开发前冻结项
 
-正式实现前应冻结 **Hash Protocol v1**：文件集合收集规则、Package 所有权、路径规范化、
+Q1 修订实现及复验完成后、正式发布或作为稳定协议投入工程使用前，应冻结 **Hash Protocol v1**：文件集合收集规则、Package 所有权、路径规范化、
 文件类型规则、文件内容 Hash、Canonical Encoding。它们一旦投入工程使用，修改成本远高于 CLI 或策略调整。
 
 ## 本地构建约定

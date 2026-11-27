@@ -2,7 +2,9 @@
 
 日期：2026-11-27。范围：Standalone Content Revision；P2 Locking、P3 Verification 尚未实现。
 
-## 已实现
+**历史验证说明（Q1 修订）**：以下为 2026-11-27 P1 初版实际实现与测试记录，结果不作追溯修改。后续用户已确认展开 Filelist，并继续使用尚未冻结的 `sha256-v1:`；新规范见 [§2.3.1](./02-specification.md#231-external-filelistsq1)。本次仅修改文档，Q1 新规则尚未实现或验证。
+
+## 已实现（初版）
 
 - `src/content_revision/`：复用现有 Manifest 类型、环境变量与 glob 解析，独立收集 Package 自有内容。
 - `calculate(root)` 返回 Revision 与输入集合；`calculate_content_revision(root)` 返回 Revision。
@@ -49,11 +51,18 @@ Windows 大小写冲突采用保守拒绝；控制字符文件名只在支持的
 | ENC 字节布局、排序、Unicode/空格/换行、二进制、空 Lock | `golden.json` + Rust 协议单元测试 + `reference.py` |
 | ADD-01..05 独立性 | CLI 清空 PATH，依赖不存在，非法 Bender.local；Engine 无 CLI 初始化；父配置变化不改变子包身份 |
 | ADD-16..20 所有权 | nested_packages / explicit_nested / missing_sources 等用例 |
-| 新确认的 `.f` 规则 | raw_bytes / independently_declared / literal_names / ordinary_source_commands 用例 |
+| 初版 `.f` 规则（已被 Q1 修订替代） | raw_bytes / independently_declared / literal_names / ordinary_source_commands 用例 |
 | 常见并发修改 | 元数据变化/删除检测单元测试；实现读前读后检查 |
 
 上述测试函数中包含多个场景；不把 33 个测试函数等同于整个 122 项 P1–P4 计划已完成。
 没有执行 P4 大规模性能 Benchmark。元数据检测不是原子快照，不保证抵御所有并发写入。
+
+## Q1 修订待复验
+
+- [ ] 确认并复用现有 Filelist Parser；纳入 Filelist 本身及解析出的自有 Source/Include，保持普通构建语义。
+- [ ] 更新旧 raw_bytes / independently_declared / literal_names 等用例中与新语义冲突的断言，保留仍适用的测试。
+- [ ] 执行 FLIST 系列适用用例，明确嵌套及未知语法支持范围；补充 Filelist Golden fixture 并进行 Rust/Python 对照。
+- [ ] 重跑下列 P1 验证命令并记录真实结果；旧开发版涉及 Filelist 的 Revision 重新计算。
 
 ## 复现
 

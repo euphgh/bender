@@ -135,9 +135,9 @@ pub fn calculate_content_revision(
 ```
 
 P1 实际对外入口为 `calculate(package_root)` 与 `calculate_content_revision(package_root)`。
-Engine 复用 `PartialManifest`/`PartialSources` 与现有验证、glob 逻辑；解析前单独保留 `.f`
-字面路径，阻止其展开。内部收集函数接收该 Manifest 及 `.f` 路径列表，避免外部调用误传
-用于构建的、已经展开 `.f` 的 Source Group。`calculate` 同时返回排序后的文件列表。
+Engine 复用 `PartialManifest`/`PartialSources` 与现有验证、glob 及 Filelist Parser。P1 初版曾保留 `.f` 字面路径并阻止展开；Q1 修订要求替换该逻辑：既保留 Filelist 原始路径（及 Parser 实际消费的受支持嵌套 Filelist），又收集展开得到的自有 Source 和 Include Directory。`calculate` 仍返回排序后的完整文件列表。
+
+实现前确认目标版本 Parser 的入口、相对路径基准、环境变量展开、嵌套 Filelist 支持、未知语法和错误处理。复用或抽取本地解析能力，不调用依赖 Resolver 或完整 `SessionIo::sources()`。必须在解析及收集过程中保留必要的路径来源信息，区分用户显式绝对路径与 Parser 内部生成的绝对读取路径，并在打开受管理文件前落实现有所有权、越界及 symlink 约束。若 Parser 不能提供所需信息，调整共享接口而非另写独立 EDA Parser。所有 Target 均处理，普通构建语义保持不变。
 
 `collect_managed_files` 不接收 Resolver 的 excluded roots；嵌套 Package 边界由本地 `Bender.yml`
 判定（2.5）。`workspace.checkout_dir` 与 `package_links` 从 `Manifest.workspace` 读取并排除。

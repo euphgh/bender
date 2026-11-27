@@ -38,6 +38,8 @@ packages:
 **优先级**：先满足内部工程的严格版本管理需求，再考虑上游合并。
 不得为了潜在的上游接受度牺牲内部需求；但实现必须保留未来 Opt-in 策略的扩展边界。
 
+Content Revision 标识 Bender Package 自身管理的内容，而非 Git 跟踪的文件树。直接声明、glob 与 Bender 支持的 external filelist 声明具有一致的内容覆盖原则；具体输入边界见 [02-specification](./02-specification.md) §2.3–2.5。不同声明形式不要求产生相同 Hash。
+
 ## 1.3 非目标
 
 - 创建 Git 仓库或模拟 Commit 历史；

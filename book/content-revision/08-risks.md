@@ -4,7 +4,6 @@
 
 | ID | 问题 | 现状/风险 | 建议 |
 | :--- | :--- | :--- | :--- |
-| Q1 | `external_flists` 的 `.f` 文件是否入 Hash | 已确认，2026-11-27 | 纳入 `.f` 原始字节，不展开、不纳入仅由 `.f` 引用的文件；其他独立声明仍有效 |
 | Q6 | Windows 大小写不敏感 | P1 采用保守冲突检查，Windows 实机验证仍待执行 | 同一包内大小写折叠后冲突的不同拼写报错，编码仍保留原始大小写，避免任意选择别名 |
 | Q7 | Windows 原子替换 | `NamedTempFile::persist` 目标存在时行为与 Unix 不同 | 封装平台分支，加 Windows CI 用例 |
 | Q8 | 哪些命令必须校验 | 原文只列 checkout/sources/script/path；pickle/packages/config 未提 | 校验 checkout/sources/script/path/pickle/verify/revision --verify；snapshot/update 不校验 |
@@ -28,17 +27,20 @@
 | Snapshot 目标 Checkout 未物化或本地内容与目标 Git 内容不同 | 锁定错误的 Path Revision | 按目标 Source 计算、写入前检查；ADD-33、LOCK-24 |
 | 选择性 Update 范围与 Resolver 不一致 | 隐式接受变化或误拒绝 | 复用 `keep_locked`；LOCK-20 子用例 |
 | Lockfile 提交后 Checkout 失败 | 实际依赖可能不满足新锁定状态 | 保留新 Lock、返回非零；重新 Checkout/Verify；LOCK-23、HASH-19 |
+| Filelist Parser 复用时丢失原始路径、跨边界或遗漏已识别输入 | 锁定覆盖不完整或越界 | 保留路径来源、复用所有权检查、FLIST；明确未知语法限制 |
+| 旧 P1 与修订后 Filelist 规则共用开发期 `sha256-v1:` | 旧开发版 Revision 不可直接复用 | 正式冻结前完成修订与复验；重新计算相关 Revision，不提供旧草案兼容 |
 
 ## 8.3 决策记录
 
 | 日期 | 决策 | 决策人 | 备注 |
 | :--- | :--- | :--- | :--- |
-| 2026-11-27 | Q1：只 Hash `.f` 原始字节；Q12：无旧格式存量 | 用户 | 本次 P1 开发输入 |
+| 2026-11-27 | Q1 初版：只 Hash `.f` 原始字节；Q12：无旧格式存量 | 用户 | P1 初版输入；Q1 已被下述修订替代，Q12 不变 |
 | 2026-11-27 | 绝对声明拒绝；内部路径隐式排除、显式拒绝；Windows 大小写冲突保守拒绝 | P1 实现选择 | Windows/macOS 尚未实机验证；其余开放项留待 P2/P3 |
 | 2026-11-27 | Q2：保留 Snapshot CLI/Git 工作流；维护受影响 Path 子依赖 Revision，不接受无关变化 | 用户 | [§3.8](./03-lockfile.md#38-snapshot-行为)、[§4.7](./04-cli.md#47-bender-snapshot)、ADD-33 |
 | 2026-11-27 | Q3：复用 `keep_locked`；范围内接受、范围外校验；Mismatch 写入前失败 | 用户 | [§4.3](./04-cli.md#43-bender-update)、LOCK-20 |
 | 2026-11-27 | Q4：前置检查失败保留旧 Lock；原子写入后 Checkout 失败不回滚 | 用户 | [§3.10](./03-lockfile.md#310-写入安全)、§4.3.5、LOCK-21..24 |
 | 2026-11-27 | Q5：Root Revision 反映自身 Lockfile 原始字节；验证独立 | 用户 | [§4.8](./04-cli.md#48-bender-revision)、HASH-17..20 |
+| 2026-11-27 | Q1 修订：Hash Filelist 原始字节及 Bender Parser 识别的自有 Source/Include，复用现有语义；冻结前继续使用 `sha256-v1:` | 用户 | [§2.3.1](./02-specification.md#231-external-filelistsq1)、FLIST；P1 待修订及复验 |
 
 ## 8.4 开发前必须冻结
 
@@ -50,4 +52,4 @@
 - `sha256-v1:` 字符串格式与解析。
 
 这些内容一旦投入工程使用，修改成本远高于 CLI 或校验策略。
-任何变更必须升级协议版本并定义迁移方案。
+正式冻结后任何协议语义变更必须升级版本并定义迁移方案。Q1 是冻结前内部修订例外；旧 P1 相关 Revision 须重新计算。

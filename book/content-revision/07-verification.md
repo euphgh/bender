@@ -4,7 +4,7 @@
 
 P1 实际落地及本机结果见 [10-p1-validation](./10-p1-validation.md)。
 Golden 向量实际保存在 `tests/content_revision/golden.json`，Python 参考实现为
-`tests/content_revision/reference.py`。`.f` 用例按本次确认的“不展开、仅 Hash 原始字节”执行。
+`tests/content_revision/reference.py`。原 P1 `.f` 仅 Hash 原始字节用例属于历史验证。Q1 修订后必须更新与旧规则冲突的断言，并新增 FLIST 系列；尚未执行新规则测试。
 
 ## 7.1 测试分层与落点
 
@@ -68,6 +68,25 @@ Golden 向量实际保存在 `tests/content_revision/golden.json`，Python 参�
 | SRC-14 | 文件不可读 | 计算失败 |
 | SRC-15 | Include Directory 中存在内部管理目录 | 内部文件不被隐式收集 |
 | SRC-16 | Include Directory 跨入已知依赖 Package | 隐式扫描排除；显式引用报错；不得重复 Hash |
+
+### External Filelist（FLIST，Q1 修订）
+
+| ID | 操作 | 期望 |
+| :--- | :--- | :--- |
+| FLIST-01 | 修改 Filelist 原始字节，解析集合不变 | Revision 变化 |
+| FLIST-02 | 修改仅由 Filelist 引用的 RTL | Revision 变化 |
+| FLIST-03 | 修改 Filelist 声明的 Include Directory 内头文件 | Revision 变化 |
+| FLIST-04 | 修改 Filelist 中的 Define | Revision 变化 |
+| FLIST-05 | Filelist 与普通 Source/Include 或另一 Filelist 重复引用 | 规范化路径去重 |
+| FLIST-06 | 修改非激活 Target 的 Filelist 引用文件、切换 Target | 前者改变 Revision；后者不改变 |
+| FLIST-07 | Filelist、已识别 Source 或 Include Directory 缺失/不可读，或 Parser 返回错误 | 计算失败，不退回仅 Hash Filelist |
+| FLIST-08 | Filelist 本身或引用路径越界、显式绝对路径、symlink | 按既有规则拒绝 |
+| FLIST-09 | Filelist 显式引用其他嵌套 Package 的文件或 Include Directory | 拒绝 |
+| FLIST-10 | 对比 Bender 原有 Filelist 解析（含相对路径与环境变量） | 支持语法解释一致；普通 sources/script 行为不变；记录未知语法限制 |
+| FLIST-11 | 无网络、无依赖 Checkout、父配置变化 | 独立计算成功，父配置不影响 Revision |
+| FLIST-12 | 嵌套 Filelist | 若现有 Parser 支持，所有被消费 Filelist 及识别内容纳入 Hash；若不支持，记录限制并验证现有语义，不自行扩展 |
+
+新增至少一个含 Filelist、间接 Source 与 Include File 的 Golden fixture；Rust/Python 对规范化输入集合及编码结果一致。现有不涉及 Filelist 的固定向量不应变化。Python 参考实现仍只负责既定文件集合的编码，不新增 Filelist Parser。
 
 ## 7.4 ENC：Canonical Encoding
 
