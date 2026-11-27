@@ -242,3 +242,106 @@ fn git_owned_path_is_materialized_before_locking_without_final_checkout() {
         )
     );
 }
+
+#[test]
+fn clone_unlocks_only_its_scope_and_snapshot_hashes_committed_target_contents() {
+    let root = git_fixture();
+    success(root.path(), &["update"]);
+    let initial = lock(root.path());
+    success(root.path(), &["clone", "parent"]);
+    let cloned = lock(root.path());
+    assert!(cloned.packages["parent"].revision.is_none());
+    assert!(cloned.packages["child"].revision.is_none());
+    assert_eq!(
+        initial.packages["a"].revision,
+        cloned.packages["a"].revision
+    );
+    put(
+        root.path(),
+        "working_dir/parent/child/rtl.sv",
+        "uncommitted different content",
+    );
+    let local = bender::content_revision::calculate_content_revision(
+        &root.path().join("working_dir/parent/child"),
+    )
+    .unwrap()
+    .to_string();
+    success(root.path(), &["snapshot", "--no-skip"]);
+    let after = lock(root.path());
+    assert_eq!(
+        initial.packages["parent"].revision,
+        after.packages["parent"].revision
+    );
+    assert_eq!(
+        initial.packages["child"].revision,
+        after.packages["child"].revision
+    );
+    assert_ne!(
+        after.packages["child"].revision.as_deref(),
+        Some(local.as_str())
+    );
+    assert_eq!(initial.packages["a"].revision, after.packages["a"].revision);
+}
+#[test]
+fn frozen_clone_and_snapshot_preserve_version_selection() {
+    for command in ["clone", "snapshot"] {
+        let root = git_fixture();
+        success(root.path(), &["update"]);
+        let manifest = fs::read_to_string(root.path().join("Bender.yml")).unwrap();
+        put(
+            root.path(),
+            "Bender.yml",
+            &format!("{manifest}frozen: true\n"),
+        );
+        let before = fs::read(root.path().join("Bender.lock")).unwrap();
+        let args = if command == "clone" {
+            vec!["clone", "parent"]
+        } else {
+            vec!["snapshot"]
+        };
+        assert!(!run(root.path(), &args).status.success());
+        assert_eq!(before, fs::read(root.path().join("Bender.lock")).unwrap());
+        assert!(!root.path().join("Bender.local").exists());
+    }
+}
+
+#[test]
+fn snapshot_preflight_failure_preserves_lock_and_local_selection() {
+    let root = git_fixture();
+    success(root.path(), &["update"]);
+    success(root.path(), &["clone", "parent"]);
+    git(
+        &root.path().join("working_dir/parent"),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "/nonexistent/bender-test-origin",
+        ],
+    );
+    let before_lock = fs::read(root.path().join("Bender.lock")).unwrap();
+    let before_local = fs::read(root.path().join("Bender.local")).unwrap();
+    assert!(
+        !run(root.path(), &["snapshot", "--no-skip"])
+            .status
+            .success()
+    );
+    assert_eq!(
+        before_lock,
+        fs::read(root.path().join("Bender.lock")).unwrap()
+    );
+    assert_eq!(
+        before_local,
+        fs::read(root.path().join("Bender.local")).unwrap()
+    );
+}
+#[test]
+fn audit_classifies_content_locked_paths_as_paths() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    put(root.path(), "a/rtl.sv", "mismatch is not an audit failure");
+    let output = success(root.path(), &["audit"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("content-locked"), "{text}");
+    assert!(!text.contains("Hash"));
+}

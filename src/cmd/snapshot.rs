@@ -15,7 +15,7 @@ use crate::Result;
 use crate::bail;
 use crate::cli::{remove_symlink_dir, symlink_dir};
 use crate::cmd::clone::get_path_subdeps;
-use crate::config::{Dependency, Locked, LockedSource};
+use crate::config::{Dependency, LockedSource};
 use crate::diagnostic::Warnings;
 use crate::infoln;
 use crate::sess::{DependencySource, Session, SessionIo};
@@ -43,6 +43,15 @@ pub struct SnapshotArgs {
 
 /// Execute the `snapshot` subcommand.
 pub fn run(sess: &Session, args: &SnapshotArgs) -> Result<()> {
+    crate::ensure!(
+        !sess.manifest.frozen,
+        "Refusing to change locked dependencies because the package is frozen"
+    );
+    let mut locked = crate::lockfile::read_lockfile(&sess.root.join("Bender.lock"), sess.root)?;
+    crate::content_revision::lock::validate_revisions(&locked)?;
+    crate::content_revision::lock::validate_graph(&locked)?;
+    let mut pending_local: Option<String> = None;
+
     let mut snapshot_list = Vec::new();
 
     // Loop through existing deps to find the ones that are overridden to the working directory
@@ -136,9 +145,7 @@ pub fn run(sess: &Session, args: &SnapshotArgs) -> Result<()> {
                 // Ensure trailing newline is not duplicated
                 new_str.pop();
             }
-            std::fs::write(local_path.clone(), new_str)
-                .into_diagnostic()
-                .wrap_err("Writing new Bender.local failed")?;
+            pending_local = Some(new_str);
             infoln!("Bender.local updated with snapshots.");
         }
     }
@@ -163,13 +170,6 @@ pub fn run(sess: &Session, args: &SnapshotArgs) -> Result<()> {
     }
 
     // Update the Bender.lock file with the new hash
-    use std::fs::File;
-    let file = File::open(sess.root.join("Bender.lock"))
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Cannot open lockfile {:?}.", sess.root))?;
-    let mut locked: Locked = serde_yaml_ng::from_reader(&file)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Syntax error in lockfile {:?}.", sess.root))?;
 
     for (name, url, hash) in &snapshot_list {
         let mut mod_package = locked.packages.get_mut(name).unwrap().clone();
@@ -183,21 +183,22 @@ pub fn run(sess: &Session, args: &SnapshotArgs) -> Result<()> {
         let mut mod_package = locked.packages[path_dep].clone();
         mod_package.revision = None;
         mod_package.version = None;
-        mod_package.source = LockedSource::Path(
-            path_dep_path
-                .strip_prefix(sess.root)
-                .unwrap_or(path_dep_path)
-                .to_path_buf(),
-        );
+        mod_package.source = LockedSource::Path(path_dep_path.clone());
         locked.packages.insert(path_dep.clone(), mod_package);
     }
 
-    let file = File::create(sess.root.join("Bender.lock"))
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Cannot create lockfile {:?}.", sess.root))?;
-    serde_yaml_ng::to_writer(&file, &locked)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Cannot write lockfile {:?}.", sess.root))?;
+    crate::content_revision::lock::prepare_path_owners(sess, &locked)?;
+    for name in path_subdeps.keys() {
+        let LockedSource::Path(path) = &locked.packages[name].source else {
+            unreachable!()
+        };
+        let revision = crate::content_revision::calculate_content_revision(&sess.root.join(path))?;
+        locked.packages.get_mut(name).unwrap().revision = Some(revision.to_string());
+    }
+    crate::lockfile::write_lockfile(&locked, &sess.root.join("Bender.lock"), sess.root)?;
+    if let Some(contents) = pending_local {
+        crate::lockfile::atomic_write(&local_path, contents.as_bytes())?;
+    }
 
     if args.checkout {
         sess.load_locked(&locked)?;

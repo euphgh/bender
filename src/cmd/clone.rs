@@ -15,7 +15,7 @@ use crate::Result;
 use crate::bail;
 use crate::cli::{remove_symlink_dir, symlink_dir};
 use crate::config;
-use crate::config::{Locked, LockedSource};
+use crate::config::LockedSource;
 use crate::diagnostic::Warnings;
 use crate::infoln;
 use crate::sess::{DependencyRef, DependencySource, Session, SessionIo};
@@ -34,6 +34,14 @@ pub struct CloneArgs {
 
 /// Execute the `clone` subcommand.
 pub fn run(sess: &Session, path: &Path, args: &CloneArgs) -> Result<()> {
+    crate::ensure!(
+        !sess.manifest.frozen,
+        "Refusing to change locked dependencies because the package is frozen"
+    );
+    let mut locked = crate::lockfile::read_lockfile(&sess.root.join("Bender.lock"), sess.root)?;
+    crate::content_revision::lock::validate_revisions(&locked)?;
+    crate::content_revision::lock::validate_graph(&locked)?;
+
     let dep = &args.name.to_lowercase();
     let depref = sess.dependency_with_name(dep)?;
 
@@ -183,7 +191,7 @@ pub fn run(sess: &Session, path: &Path, args: &CloneArgs) -> Result<()> {
         "  {}: {{ path: \"{}/{0}\" }} # Temporary override by Bender using `bender clone` command\n",
         dep, path_mod
     );
-    if local_path.exists() {
+    let pending_local = if local_path.exists() {
         let local_file_str = std::fs::read_to_string(&local_path)
             .into_diagnostic()
             .wrap_err_with(|| format!("Reading Bender.local failed at {:?}.", local_path))?;
@@ -209,59 +217,32 @@ pub fn run(sess: &Session, path: &Path, args: &CloneArgs) -> Result<()> {
             new_str.push_str(&dep_str);
             new_str.push_str(&local_file_str);
         }
-        std::fs::write(local_path.clone(), new_str)
-            .into_diagnostic()
-            .wrap_err("Writing new Bender.local failed ")?;
+        new_str
     } else {
-        std::fs::write(local_path.clone(), format!("overrides:\n{}", dep_str))
-            .into_diagnostic()
-            .wrap_err("Writing new Bender.local failed ")?;
+        format!("overrides:\n{}", dep_str)
     };
 
     eprintln!("{} dependency added to Bender.local", dep);
 
     // Update Bender.lock to enforce usage
-    use std::fs::File;
-    let file = File::open(path.join("Bender.lock"))
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Cannot open lockfile {:?}.", path))?;
-    let mut locked: Locked = serde_yaml_ng::from_reader(&file)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Syntax error in lockfile {:?}.", path))?;
 
     let path_deps = get_path_subdeps(&io, &rt, &path.join(path_mod).join(dep), depref)?;
 
     let mut mod_package = locked.packages[dep].clone();
     mod_package.revision = None;
     mod_package.version = None;
-    mod_package.source = LockedSource::Path(
-        path.join(path_mod)
-            .join(dep)
-            .strip_prefix(path)
-            .unwrap_or(&path.join(path_mod).join(dep))
-            .to_path_buf(),
-    );
+    mod_package.source = LockedSource::Path(path.join(path_mod).join(dep));
     locked.packages.insert(dep.to_string(), mod_package);
     for path_dep in path_deps {
         let mut mod_package = locked.packages[&path_dep.0].clone();
         mod_package.revision = None;
         mod_package.version = None;
-        mod_package.source = LockedSource::Path(
-            path_dep
-                .1
-                .strip_prefix(path)
-                .unwrap_or(&path_dep.1)
-                .to_path_buf(),
-        );
+        mod_package.source = LockedSource::Path(path_dep.1.clone());
         locked.packages.insert(path_dep.0.clone(), mod_package);
     }
 
-    let file = File::create(path.join("Bender.lock"))
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Cannot create lockfile {:?}.", path))?;
-    serde_yaml_ng::to_writer(&file, &locked)
-        .into_diagnostic()
-        .wrap_err_with(|| format!("Cannot write lockfile {:?}.", path))?;
+    crate::lockfile::write_lockfile(&locked, &sess.root.join("Bender.lock"), sess.root)?;
+    crate::lockfile::atomic_write(&local_path, pending_local.as_bytes())?;
 
     eprintln!("Lockfile updated");
 
@@ -369,11 +350,16 @@ pub fn get_path_subdeps(
         .map(|(k, _)| k.clone())
         .collect::<Vec<String>>();
     for name in &path_dep_list {
-        get_path_subdeps(io, rt, path, io.sess.dependency_with_name(name)?)?
-            .into_iter()
-            .for_each(|(k, v)| {
-                path_deps.insert(k.clone(), v.clone());
-            });
+        get_path_subdeps(
+            io,
+            rt,
+            &path_deps[name],
+            io.sess.dependency_with_name(name)?,
+        )?
+        .into_iter()
+        .for_each(|(k, v)| {
+            path_deps.insert(k.clone(), v.clone());
+        });
     }
     Ok(path_deps)
 }

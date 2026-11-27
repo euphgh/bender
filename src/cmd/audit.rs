@@ -131,8 +131,16 @@ pub fn run(sess: &Session, args: &AuditArgs) -> Result<()> {
         }
 
         // if path:
-        if current_version.is_none() && current_revision.is_none() {
-            audit_str.push_str("    uses a \x1B[;1mPath\x1B[m\t\n");
+        if matches!(
+            sess.dependency_source(*pkg),
+            crate::sess::DependencySource::Path(_)
+        ) {
+            audit_str.push_str(if current_revision.is_some() {
+                "    uses a Path (content-locked)\t\n"
+            } else {
+                "    uses a Path (unlocked)\t\n"
+            });
+            continue;
         }
 
         // if rev:
