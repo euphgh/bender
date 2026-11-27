@@ -1,6 +1,7 @@
 //! Standalone, read-only package content identity. No resolver, session or Git access.
 mod collect;
 mod hash;
+pub mod lock;
 mod manifest;
 mod path;
 mod revision;
