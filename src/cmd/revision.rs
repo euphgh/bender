@@ -16,6 +16,9 @@ pub struct RevisionArgs {
     /// List managed files in protocol order instead of the revision.
     #[arg(long)]
     pub files: bool,
+    /// Strictly verify all dependencies before reporting the root identity.
+    #[arg(long, conflicts_with = "files")]
+    pub verify: bool,
 }
 
 /// Calculate the complete result before writing anything to stdout.

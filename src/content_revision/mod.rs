@@ -5,6 +5,7 @@ pub mod lock;
 mod manifest;
 mod path;
 mod revision;
+pub mod verify;
 
 use miette::{Context, Diagnostic};
 use std::{

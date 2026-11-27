@@ -27,3 +27,5 @@ pub mod snapshot;
 pub mod sources;
 pub mod update;
 pub mod vendor;
+
+pub mod verify;

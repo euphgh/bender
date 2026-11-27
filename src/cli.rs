@@ -102,6 +102,7 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Commands {
     Revision(cmd::revision::RevisionArgs),
+    Verify(cmd::verify::VerifyArgs),
     Update(cmd::update::UpdateArgs),
     Path(cmd::path::PathArgs),
     Parents(cmd::parents::ParentsArgs),
@@ -203,7 +204,9 @@ pub fn main() -> Result<()> {
     log::debug!("root dir {:?}", root_dir);
 
     // Standalone identity must bypass config, lockfile parsing, sessions and links.
-    if let Commands::Revision(args) = &cli.command {
+    if let Commands::Revision(args) = &cli.command
+        && !args.verify
+    {
         return cmd::revision::run(&root_dir, args);
     }
 
@@ -249,6 +252,24 @@ pub fn main() -> Result<()> {
     } else {
         None
     };
+
+    // Explicit verification must bypass update, checkout and package link writes.
+    match &cli.command {
+        Commands::Verify(args) => {
+            let locked = locked_existing
+                .as_ref()
+                .ok_or_else(|| err!("Missing Bender.lock; run 'bender update' explicitly"))?;
+            return cmd::verify::run(&sess, locked, args.strict);
+        }
+        Commands::Revision(args) => {
+            let locked = locked_existing
+                .as_ref()
+                .ok_or_else(|| err!("Missing Bender.lock; run 'bender update' explicitly"))?;
+            cmd::verify::run(&sess, locked, true)?;
+            return cmd::revision::run(&root_dir, args);
+        }
+        _ => {}
+    }
 
     // Resolve the dependencies if the lockfile does not exist or is outdated.
     let (locked_list, update_list) = match &cli.command {
@@ -365,7 +386,11 @@ pub fn main() -> Result<()> {
                 .ok_or_else(|| err!("No command specified."))?;
             execute_plugin(&sess, plugin_name, plugin_args)
         }
-        Commands::Completion(_) | Commands::Init | Commands::Clean(_) | Commands::Revision(_) => {
+        Commands::Completion(_)
+        | Commands::Init
+        | Commands::Clean(_)
+        | Commands::Revision(_)
+        | Commands::Verify(_) => {
             unreachable!()
         }
     }

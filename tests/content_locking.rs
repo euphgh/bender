@@ -345,3 +345,90 @@ fn audit_classifies_content_locked_paths_as_paths() {
     assert!(text.contains("content-locked"), "{text}");
     assert!(!text.contains("Hash"));
 }
+
+#[test]
+fn explicit_verification_is_read_only_and_verified_identity_matches() {
+    let root = fixture();
+    let before = fs::read(root.path().join("Bender.yml")).unwrap();
+    assert!(!run(root.path(), &["verify"]).status.success());
+    assert!(!root.path().join("Bender.lock").exists());
+    assert!(!root.path().join(".bender").exists());
+    success(root.path(), &["update"]);
+    let plain = success(root.path(), &["revision"]).stdout;
+    success(root.path(), &["verify", "--strict"]);
+    assert_eq!(
+        plain,
+        success(root.path(), &["revision", "--verify"]).stdout
+    );
+    let lock_before = fs::read(root.path().join("Bender.lock")).unwrap();
+    put(root.path(), "a/rtl.sv", "mismatch");
+    let output = run(root.path(), &["revision", "--verify"]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        lock_before,
+        fs::read(root.path().join("Bender.lock")).unwrap()
+    );
+    assert_eq!(before, fs::read(root.path().join("Bender.yml")).unwrap());
+    assert_eq!(plain, success(root.path(), &["revision"]).stdout);
+}
+#[test]
+fn strict_verification_rejects_unlocked_dependencies_and_missing_checkouts() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    let mut locked = lock(root.path());
+    locked.packages.get_mut("a").unwrap().revision = None;
+    bender::lockfile::write_lockfile(&locked, &root.path().join("Bender.lock"), root.path())
+        .unwrap();
+    success(root.path(), &["verify"]);
+    assert!(!run(root.path(), &["verify", "--strict"]).status.success());
+    let root = git_fixture();
+    success(root.path(), &["update"]);
+    success(root.path(), &["verify", "--strict"]);
+    let output = success(root.path(), &["path", "parent"]);
+    let checkout = std::path::PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+    fs::remove_dir_all(&checkout).unwrap();
+    assert!(!run(root.path(), &["verify"]).status.success());
+    assert!(!checkout.exists());
+}
+
+#[test]
+fn verification_preserves_package_links_and_detects_source_overrides() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    let manifest = fs::read_to_string(root.path().join("Bender.yml")).unwrap();
+    put(
+        root.path(),
+        "Bender.yml",
+        &format!("{manifest}workspace:\n  package_links: {{ links/a: a }}\n"),
+    );
+    success(root.path(), &["verify", "--strict"]);
+    assert!(!root.path().join("links").exists());
+    put(root.path(), "override/Bender.yml", "package: { name: a }\n");
+    put(
+        root.path(),
+        "Bender.local",
+        "overrides: { a: { path: override } }\n",
+    );
+    let before = fs::read(root.path().join("Bender.lock")).unwrap();
+    let out = success(root.path(), &["verify"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("SOURCE_MISMATCH"));
+    let out = run(root.path(), &["revision", "--verify"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert_eq!(before, fs::read(root.path().join("Bender.lock")).unwrap());
+    assert!(!root.path().join("links").exists());
+}
+
+#[test]
+fn strict_git_verification_checks_managed_dirt_but_not_unmanaged_notes() {
+    let root = git_fixture();
+    success(root.path(), &["update"]);
+    let output = success(root.path(), &["path", "parent"]);
+    let checkout = std::path::PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+    put(&checkout, "NOTES.txt", "unmanaged");
+    success(root.path(), &["verify", "--strict"]);
+    put(&checkout, "rtl.sv", "dirty");
+    success(root.path(), &["verify"]);
+    assert!(!run(root.path(), &["verify", "--strict"]).status.success());
+}
