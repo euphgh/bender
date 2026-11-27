@@ -25,7 +25,6 @@
 | 为性能引入弱缓存 | 完整性校验被静默削弱 | v1 禁止 mtime/size 跨命令缓存；正确性优先 |
 | 新命令遮蔽插件 | 现有工作流中断 | 发布说明；必要时兼容别名 |
 | Engine 依赖 Resolver | 无法独立计算/贡献上游 | API 边界评审；P1 独立性测试 |
-
 | Snapshot 目标 Checkout 未物化或本地内容与目标 Git 内容不同 | 锁定错误的 Path Revision | 按目标 Source 计算、写入前检查；ADD-33、LOCK-24 |
 | 选择性 Update 范围与 Resolver 不一致 | 隐式接受变化或误拒绝 | 复用 `keep_locked`；LOCK-20 子用例 |
 | Lockfile 提交后 Checkout 失败 | 实际依赖可能不满足新锁定状态 | 保留新 Lock、返回非零；重新 Checkout/Verify；LOCK-23、HASH-19 |
@@ -36,7 +35,6 @@
 | :--- | :--- | :--- | :--- |
 | 2026-11-27 | Q1：只 Hash `.f` 原始字节；Q12：无旧格式存量 | 用户 | 本次 P1 开发输入 |
 | 2026-11-27 | 绝对声明拒绝；内部路径隐式排除、显式拒绝；Windows 大小写冲突保守拒绝 | P1 实现选择 | Windows/macOS 尚未实机验证；其余开放项留待 P2/P3 |
-
 | 2026-11-27 | Q2：保留 Snapshot CLI/Git 工作流；维护受影响 Path 子依赖 Revision，不接受无关变化 | 用户 | [§3.8](./03-lockfile.md#38-snapshot-行为)、[§4.7](./04-cli.md#47-bender-snapshot)、ADD-33 |
 | 2026-11-27 | Q3：复用 `keep_locked`；范围内接受、范围外校验；Mismatch 写入前失败 | 用户 | [§4.3](./04-cli.md#43-bender-update)、LOCK-20 |
 | 2026-11-27 | Q4：前置检查失败保留旧 Lock；原子写入后 Checkout 失败不回滚 | 用户 | [§3.10](./03-lockfile.md#310-写入安全)、§4.3.5、LOCK-21..24 |

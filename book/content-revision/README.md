@@ -57,7 +57,7 @@
 | [04-cli](./04-cli.md) | 命令行为、校验策略、`revision` / `verify`、诊断 | 实现、评审 |
 | [05-implementation](./05-implementation.md) | 三子系统架构、API、源码落点、原子写、性能 | 实现 |
 | [06-plan](./06-plan.md) | 5 个阶段、前置调研、31 项 DoD、构建命令 | 项目管理 |
-| [07-verification](./07-verification.md) | 原有 85 项 + 新增 37 项测试、Golden Vector、门禁 | 测试、CI |
+| [07-verification](./07-verification.md) | 基础测试、v1.1 新增测试及 Q2–Q5 补充用例、Golden Vector、门禁 | 测试、CI |
 | [08-risks](./08-risks.md) | 开放问题、风险、决策记录 | 评审、决策 |
 | [09-appendix](./09-appendix.md) | Rust/Python 参考实现、字节布局示例 | 实现 |
 
