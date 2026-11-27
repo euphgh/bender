@@ -254,4 +254,4 @@ Engine 自身不得递归计算依赖 Package 的 Revision，因此不会引入 
 - 是否在 Update 时把它重置为 `null`；
 - 是否错误地当 Git Revision 使用。
 
-不得把 YAML 格式兼容等同于行为兼容。依赖 Content Revision 的工程必须使用支持该功能的 Bender 版本。
+不得把 YAML 格式兼容等同于行为兼容。依赖 Content Revision 的工程必须使用支持该功能的 Bender 版本。Q9 属于发布验证风险：在发布前使用上一版二进制完成上述实验，并验证新版对可能被旧版重置为 `null` 的 Lockfile 的 Legacy 行为；根据实际结果决定迁移说明及是否需要版本门禁，不预先新增 Lockfile 字段。

@@ -14,8 +14,7 @@
 | `bender revision --verify` | 严格校验 + 查询 | 否 |
 | `bender verify [--strict]` | 验证依赖锁定状态 | 否 |
 
-`revision` 与 `verify` 需要确认是否与目标版本 CLI/插件冲突。当前 `Commands` 枚举（`src/cli.rs`）
-没有这两个名字；但存在 `external_subcommand` 插件机制，新增子命令会遮蔽同名插件。
+`revision` 与 `verify` 为内置命令，内置命令优先于同名外部插件；未知命令继续使用现有 `external_subcommand` 插件分发机制。不得为此新增兼容别名或修改插件查找协议。发布说明必须提示同名插件遮蔽及迁移影响（Q10）。
 
 ## 4.2 校验策略
 

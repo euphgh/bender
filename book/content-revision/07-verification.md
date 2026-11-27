@@ -311,6 +311,16 @@ Bender 现有测试集合必须继续通过。
 不规定绝对毫秒指标，但不得为一次 Revision 查询重复解析完整依赖图或重复 Hash 同一稳定 Package。
 纯 Git 工程的普通工作流不得因新功能扫描全部 Git Package 源文件。
 
+### 平台、工具链与发布验证（Q6/Q7/Q9/Q10/Q11）
+
+| ID | 场景 | 期望/阶段 |
+| :--- | :--- | :--- |
+| PLATFORM-01 | Windows/macOS 大小写冲突、Unicode 路径、普通文件路径 | 保守冲突拒绝，原始大小写编码；P1/P4 CI |
+| PLATFORM-02 | Windows 已有 Lockfile 原子替换及注入失败 | 成功替换或保留旧文件；P2 |
+| COMPAT-01 | 上一版 Bender 读取新 Lock、Checkout、Update、新版再读取 | 记录实际行为及迁移说明；发布前，必要时评估门禁 |
+| CLI-PLUGIN-01 | 同名插件与未知命令 | 内置优先、未知命令原分发不变；发布说明 |
+| MSRV-01 | `cargo +1.89.0 test --locked --workspace` | 锁定依赖树通过；失败定位 crate；P1/P4 CI |
+
 ## 7.10 验收门禁
 
 ```sh

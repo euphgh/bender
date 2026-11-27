@@ -52,7 +52,7 @@ src/content_revision/
 - 新增 `sha2 = "0.10"`；当前 `Cargo.lock` 没有 `sha2`，只有 `blake2`。不能用 BLAKE2 替代协议要求。
 - 复用已有依赖：`walkdir`、`tempfile`、`miette`/`thiserror`、`indexmap`、`serde_yaml_ng`。
 - hex 编码用 `std::fmt::Write` + `{:02x}`，避免新增 crate。
-- 确认 `sha2 0.10` 与 MSRV 1.89 兼容。
+- P1 已选 `sha2 0.10`（初版锁定 0.10.9）；通过锁定依赖的 Rust 1.89.0 CI 验证兼容性（Q11，§8.2），失败时再定位具体依赖。
 
 ## 5.4 核心数据类型
 
@@ -230,7 +230,7 @@ pub fn write_lockfile(locked: &Locked, path: &Path, root_dir: &Path) -> Result<(
 }
 ```
 
-`persist` 在 Windows 上目标已存在时行为不同，需要平台分支或 `persist_noclobber`，并加测试（Q7）。
+优先使用现有跨平台原子替换实现，必须验证 Windows 上已有目标的替换及失败保留旧文件行为（Q7，§8.2）。仅在实测证明必要时引入平台分支；不得用不允许覆盖目标的接口替代正常更新，也不得先删除旧 Lockfile。
 并发写配合 `FsLock`（`src/lock.rs`）。
 
 原子替换是 Lockfile 的提交点。后续 Checkout 失败返回非零并保留新 Lockfile，不实施跨资源事务回滚（§3.10）。
@@ -259,7 +259,7 @@ pub fn write_lockfile(locked: &Locked, path: &Path, root_dir: &Path) -> Result<(
 ## 5.10 平台注意事项
 
 - Windows：路径分隔符统一为 `/`；`dunce::canonicalize` 处理 `\\?\` 前缀。
-- Windows：不同拼写在大小写折叠后冲突时保守报错；编码不改变原始大小写，见 Q6。
+- Windows：不同拼写在大小写折叠后冲突时保守报错；编码不改变原始大小写；Windows/macOS 及 Unicode 边界按 §8.2（Q6）验证。
 - Unix 非 UTF-8 文件名：`to_str()` 失败必须报 `InvalidPathEncoding`，不能 lossy 转换。
 - 换行：二进制读取，不转换 CRLF。
 - 权限：只影响可读性，不参与 Hash。

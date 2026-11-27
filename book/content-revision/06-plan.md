@@ -73,6 +73,8 @@ P1 补充任务：确认 Parser 接口与语义；保留 Filelist 原始输入�
 
 **退出**：DEP/GIT/ADD 全部通过；性能数据归档；文档评审通过。
 
+平台及发布风险按阶段验证：P1/P4 验证 Windows/macOS 路径及 MSRV 1.89.0；P2 验证已有 Lockfile 的跨平台原子替换；P4/发布前执行旧版 Bender 兼容实验并记录插件命名冲突。具体风险见 [08-risks](./08-risks.md) §8.2；不作为主体开发的前置设计阻塞项。
+
 ## 6.6 Phase 5 — Optional Upstream
 
 不属于内部版本交付前置条件。根据上游反馈可以：
@@ -99,8 +101,8 @@ P1 补充任务：确认 Parser 接口与语义；保留 Filelist 原始输入�
 | 9 | 所有依赖访问命令的共享入口 | `src/sess.rs` `load_locked`/`sources` |
 | 10 | 现有 Verify / Frozen / Locked 机制 | `src/cli.rs`、`src/cmd/*` |
 | 11 | 现有测试的 Git/Path 回归基线 | `tests/`、`tests/run_all.sh` |
-| 12 | 内部是否已存在旧 `sha256:` Lockfile（Q12） | 工程/测试数据 |
-| 13 | `revision`/`verify` 是否与插件命令冲突 | `src/cli.rs` |
+| 12 | 无旧 `sha256:` 存量（Q12 已确认）；旧前缀拒绝 | §2.12 |
+| 13 | 内置命令优先（Q10 已确认），未知命令保留插件分发 | `src/cli.rs`、发布说明 |
 | 14 | 纯 Git 工程是否会被新逻辑扫描 | 性能测试用例 |
 
 **不要在未理解 Source Group 与 Session 架构前重写 Bender Source Parser。**

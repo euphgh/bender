@@ -4,15 +4,11 @@
 
 | ID | 问题 | 现状/风险 | 建议 |
 | :--- | :--- | :--- | :--- |
-| Q6 | Windows 大小写不敏感 | P1 采用保守冲突检查，Windows 实机验证仍待执行 | 同一包内大小写折叠后冲突的不同拼写报错，编码仍保留原始大小写，避免任意选择别名 |
-| Q7 | Windows 原子替换 | `NamedTempFile::persist` 目标存在时行为与 Unix 不同 | 封装平台分支，加 Windows CI 用例 |
-| Q8 | 哪些命令必须校验 | 原文只列 checkout/sources/script/path；pickle/packages/config 未提 | 校验 checkout/sources/script/path/pickle/verify/revision --verify；snapshot/update 不校验 |
-| Q9 | 旧版 Bender 读到新格式的行为 | 未实测；可能忽略或重置为 null | 发布前用上一版二进制做兼容实验，写入迁移说明 |
-| Q10 | 新命令名与插件冲突 | `external_subcommand` 会把未知命令交给插件 | `revision`/`verify` 加入后遮蔽同名插件；发布说明提示 |
-| Q11 | 引入 `sha2` | P1 已添加 `sha2 = "0.10"`（锁定 0.10.9） | 许可为 MIT OR Apache-2.0；本机 Rust 1.99 验证通过，1.89 待 CI 验证 |
-| Q12 | 内部是否已有旧 `sha256:` Lockfile | 用户确认不存在，这是新功能 | 直接使用 `sha256-v1:`，旧前缀按 Unsupported 拒绝，无迁移兼容负担 |
+| Q8 | 哪些命令必须校验及校验范围 | 现有 §4.11 尚需确认完整 CLI 覆盖及共用入口；影响 P3 接入，不阻塞 P1/P2 主体 | 保留已确认的读取/验证命令策略；Update/Snapshot 按 Q2/Q3 专用检查；分析其余命令和所有 Lockfile 写入入口 |
 
 ## 8.2 风险
+
+本节记录已确定设计下的实现、验证与发布风险，不作为前置设计阻塞项。若对应阶段测试暴露规范无法实现或语义冲突，再重新开启设计讨论；阶段验收门禁仍须满足。
 
 | 风险 | 影响 | 缓解 |
 | :--- | :--- | :--- |
@@ -20,15 +16,18 @@
 | 现有工程含 symlink/外部路径/嵌套 Monorepo | 升级后无法计算 Revision | 明确错误、迁移文档、灰度发布；ADD-18/20 覆盖 |
 | Include Directory 扫描过大 | 构建时间明显增加 | 文档约束 + 性能测试 + 单命令缓存；必要时后续增量缓存 |
 | Lockfile 写入被破坏 | 丢失锁定信息 | 临时文件 + rename + 失败保留旧文件测试 |
-| 旧版 Bender 覆盖新字段 | 锁定状态被重置 | 版本门禁 + 文档 + Q9 实测 |
+| Q9：旧版 Bender 读取或覆盖新字段（P4/发布） | 锁定状态被重置或旧工具无法读取 | 发布前用上一版二进制验证读取、Checkout、Update、再由新版读取；记录迁移说明，必要时评估版本门禁 |
 | 为性能引入弱缓存 | 完整性校验被静默削弱 | v1 禁止 mtime/size 跨命令缓存；正确性优先 |
-| 新命令遮蔽插件 | 现有工作流中断 | 发布说明；必要时兼容别名 |
+| Q10：新内置命令遮蔽同名插件（发布） | 现有工作流需迁移 | 内置命令优先；发布说明提示；不新增兼容别名或修改插件查找协议 |
 | Engine 依赖 Resolver | 无法独立计算/贡献上游 | API 边界评审；P1 独立性测试 |
 | Snapshot 目标 Checkout 未物化或本地内容与目标 Git 内容不同 | 锁定错误的 Path Revision | 按目标 Source 计算、写入前检查；ADD-33、LOCK-24 |
 | 选择性 Update 范围与 Resolver 不一致 | 隐式接受变化或误拒绝 | 复用 `keep_locked`；LOCK-20 子用例 |
 | Lockfile 提交后 Checkout 失败 | 实际依赖可能不满足新锁定状态 | 保留新 Lock、返回非零；重新 Checkout/Verify；LOCK-23、HASH-19 |
 | Filelist Parser 复用时丢失原始路径、跨边界或遗漏已识别输入 | 锁定覆盖不完整或越界 | 保留路径来源、复用所有权检查、FLIST；明确未知语法限制 |
 | 旧 P1 与修订后 Filelist 规则共用开发期 `sha256-v1:` | 旧开发版 Revision 不可直接复用 | 正式冻结前完成修订与复验；重新计算相关 Revision，不提供旧草案兼容 |
+| Q6：Windows/macOS 路径大小写及 Unicode 边界（P1/P4） | 跨平台输入识别不一致 | 保留 P1 保守冲突拒绝与原始大小写编码；跨平台 CI 验证，发现差异再评估规则 |
+| Q7：Windows 已有 Lockfile 的原子替换（P2） | 替换失败或旧文件受损 | 优先跨平台实现；测试已有目标替换、失败保留旧文件；仅在实测必要时引入平台分支 |
+| Q11：锁定的 sha2 依赖树与 MSRV（P1/P4） | Rust 1.89.0 构建/CI 失败 | 保留 sha2 0.10（P1 锁定 0.10.9）；运行锁定依赖的 MSRV CI，失败时定位具体 crate，不预先更换算法或库 |
 
 ## 8.3 决策记录
 
@@ -41,6 +40,9 @@
 | 2026-11-27 | Q4：前置检查失败保留旧 Lock；原子写入后 Checkout 失败不回滚 | 用户 | [§3.10](./03-lockfile.md#310-写入安全)、§4.3.5、LOCK-21..24 |
 | 2026-11-27 | Q5：Root Revision 反映自身 Lockfile 原始字节；验证独立 | 用户 | [§4.8](./04-cli.md#48-bender-revision)、HASH-17..20 |
 | 2026-11-27 | Q1 修订：Hash Filelist 原始字节及 Bender Parser 识别的自有 Source/Include，复用现有语义；冻结前继续使用 `sha256-v1:` | 用户 | [§2.3.1](./02-specification.md#231-external-filelistsq1)、FLIST；P1 待修订及复验 |
+| 2026-11-27 | Q6/Q7/Q9/Q11：设计已明确，分别转入平台验证、P2 实现、发布兼容及 CI 风险 | 用户 | §8.2；按阶段验收，失败时再评估设计 |
+| 2026-11-27 | Q10：内置命令优先，未知命令保留插件分发；无兼容别名 | 用户 | [§4.1](./04-cli.md#41-命令行为总览)，发布说明 |
+| 2026-11-27 | Q12：无旧 `sha256:` 存量，重复问题关闭 | 用户 | [§2.12](./02-specification.md#212-revision-格式与协议版本)；旧前缀拒绝 |
 
 ## 8.4 开发前必须冻结
 
