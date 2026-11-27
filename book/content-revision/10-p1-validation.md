@@ -80,3 +80,20 @@ python3 tests/content_revision/reference.py
 ```
 
 执行日志位于本地 `target/p1-*.log`，作为构建产物不提交。
+
+## Q1 修订验证（2026-11-28）
+
+已抽取并复用 config.rs 的现有 Filelist Parser；Engine 在打开 Filelist 前检查文件类型、
+所有权和内部路径，在 Parser 路径前缀处理前检查显式绝对路径和越界。
+文件列表及解析出的自有 Source/Include 纳入全部 Target 的输入。
+
+新增失败测试在旧实现上实际失败 2 项（缺失输入、越界引用）；实现后 32 个集成测试通过。
+工作区 88 项通过，原有 57 个 CLI 对比用例和 1 个 doctest 仍忽略。
+无默认功能 lib + 集成测试 21 + 32 项通过；默认构建和 3 项 Shell 回归通过。
+Golden 增至 5 组，原有 4 组不变。日志：target/p1-revised-*.log。
+
+Parser 按空白分词，支持 +incdir+ 和 +define+；未知 + 选项忽略。
+不递归解析 -f，它被当作普通源文件名；不新增 EDA 方言能力。
+测试覆盖相对路径、环境变量、非激活 Target、去重、未知选项、
+缺失/非法编码、越界/嵌套包、链接和特殊文件。Python 仅验证确定的输入集合及编码。
+Windows/macOS 与 Rust 1.89 仍需 CI 实机验证，不将 Linux 结果视为这些门禁已通过。

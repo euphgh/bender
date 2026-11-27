@@ -23,10 +23,10 @@ Phase 1 必须完全独立于 Path Dependency Locking。Phase 5 不得修改已�
 - Golden Test Vectors + Python 参考实现；
 - 独立性测试 ADD-01..05。
 
-**P1 实现记录**：独立 Engine、`revision`、`--files` 和 Golden Vector 已实现；
-Q1 修订后，P1 初版的 `.f` 仅原始字节方案已被替代：复用 Filelist Parser，同时纳入 Filelist 自身和识别的自有 Source/Include 内容。该部分待实现及复验，不能将初版测试结果作为新规则通过的证据。验证范围与命令见 [P1 验证记录](./10-p1-validation.md)。
-
-P1 补充任务：确认 Parser 接口与语义；保留 Filelist 原始输入路径并收集解析结果；复用路径/所有权检查；更新旧 `.f` 用例；补充 FLIST 系列及 Rust/Python Golden Vector；重跑 P1 回归。
+**P1 实现记录（2026-11-28）**：Q1 修订已实现并通过 Linux 回归，
+Filelist 原始字节及现有 Parser 识别的 Source/Include 均已纳入。
+32 项集成测试、工作区 88 项测试、5 组 Golden 与 Shell 回归通过。
+平台/MSRV 待 CI。完整记录见 [P1 验证记录](./10-p1-validation.md)。
 
 **退出**：Q1 修订实现完成且 FLIST 系列适用用例通过；`cargo test --workspace` 通过；Rust/Python Golden 一致；`bender revision` 在无 Git、无 Lock、
 断网、依赖未 Checkout 的工程中可用；Engine 不引用 Resolver/Checkout/Session。
@@ -114,16 +114,16 @@ P1 补充任务：确认 Parser 接口与语义；保留 Filelist 原始输入�
 不得静默改变 Content Revision 核心语义。任何影响文件集合、Canonical Encoding 或 Revision 协议的变更，
 必须在正式发布前明确确认。Q1 为冻结前确认的修订，保留 `sha256-v1:`；正式冻结后改变协议语义必须升级版本。
 
-## 6.8 Definition of Done（P1 初版已实现；Q1 修订待复验；P2–P4 待实施）
+## 6.8 Definition of Done（P1 Q1 已实现及本机复验；平台/MSRV 待 CI；P2–P4 待实施）
 
 ### A. Content Revision Engine（8）
 
-- [ ] 实现 Package-owned Source 收集（初版已实现；Q1 Filelist 扩展待完成）
-- [ ] 覆盖所有 Target 与嵌套 Source Group（含 Q1 Filelist 扩展）
-- [ ] 正确收集 Include Files（含 Filelist 解析的 Include Directory）
+- [x] 实现 Package-owned Source 收集（含 Q1 Filelist 扩展）
+- [x] 覆盖所有 Target 与嵌套 Source Group（含 Q1 Filelist 扩展）
+- [x] 正确收集 Include Files（含 Filelist 解析的 Include Directory）
 - [x] 支持可选的 `Bender.lock`
 - [x] 实现确定性 Canonical Encoding v1
-- [ ] 通过 Rust/Python Golden Test Vector（初版通过；新增 Filelist fixture 待验证）
+- [x] 通过 Rust/Python Golden Test Vector（含 Filelist fixture）
 - [x] Engine 可独立于 Resolver/Checkout 使用
 - [x] Revision 协议具有明确版本标识（`sha256-v1:`）
 

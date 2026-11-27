@@ -995,6 +995,113 @@ impl From<Vec<PartialSourceFile>> for PartialSources {
     }
 }
 
+/// Parse the existing Bender filelist dialect, preserving raw paths for callers
+/// that enforce additional ownership constraints before path prefixing.
+pub(crate) fn parse_external_flist(
+    filename: &Path,
+    mut check_path: impl FnMut(&str) -> Result<()>,
+) -> Result<PartialSourceFile> {
+    let file = File::open(filename)
+        .into_diagnostic()
+        .wrap_err_with(|| format!("Unable to open external flist file {:?}", filename))?;
+    let reader = BufReader::new(file);
+    let lines: Vec<String> = reader
+        .lines()
+        .map(|line| {
+            line.into_diagnostic()
+                .wrap_err_with(|| format!("Error reading external flist file {:?}", filename))
+        })
+        .collect::<Result<Vec<String>>>()?;
+    let lines = lines
+        .iter()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with("//") {
+                None
+            } else {
+                Some(
+                    line.split_whitespace()
+                        .map(|s| s.to_string())
+                        .collect::<Vec<_>>(),
+                )
+            }
+        })
+        .flatten()
+        .collect();
+    let flist_dir = filename.parent().unwrap();
+    let flist: Vec<String> = lines;
+    Ok(PartialSourceFile::Group(Box::new(PartialSources {
+        include_dirs: Some(
+            flist
+                .clone()
+                .into_iter()
+                .filter_map(|file| {
+                    if file.starts_with("+incdir+") {
+                        Some(file.trim_start_matches("+incdir+").to_string())
+                    } else {
+                        None
+                    }
+                })
+                .flat_map(|s| s.split('+').map(|s| s.to_string()).collect::<Vec<_>>())
+                .map(|dir| {
+                    check_path(&dir)?;
+                    let prefixed = dir.prefix_paths(flist_dir)?;
+                    Ok(StringOrStruct(
+                        PartialIncludeDir::from_str(&prefixed).unwrap(),
+                    ))
+                })
+                .collect::<Result<_>>()?,
+        ),
+        defines: Some(
+            flist
+                .clone()
+                .into_iter()
+                .filter_map(|file| {
+                    if file.starts_with("+define+") {
+                        Some(file.trim_start_matches("+define+").to_string())
+                    } else {
+                        None
+                    }
+                })
+                .flat_map(|s| s.split('+').map(|s| s.to_string()).collect::<Vec<_>>())
+                .map(|file| {
+                    if let Some(eq_idx) = file.find("=") {
+                        (
+                            file[..eq_idx].to_string(),
+                            Some(StringOrStruct(PartialDefine {
+                                value: Some(file[eq_idx + 1..].to_string()),
+                                ..Default::default()
+                            })),
+                        )
+                    } else {
+                        (file.to_string(), None)
+                    }
+                })
+                .collect(),
+        ),
+        files: Some(
+            flist
+                .into_iter()
+                .filter_map(|file| {
+                    if file.starts_with("+") {
+                        None
+                    } else {
+                        // prefix path
+                        Some(PartialSourceFile::File(file))
+                    }
+                })
+                .map(|file| {
+                    if let PartialSourceFile::File(ref value) = file {
+                        check_path(value)?;
+                    }
+                    file.prefix_paths(flist_dir)
+                })
+                .collect::<Result<Vec<_>>>()?,
+        ),
+        ..Default::default()
+    })))
+}
+
 impl Validate for PartialSources {
     type Output = SourceFile;
     type Error = Error;
@@ -1063,116 +1170,9 @@ impl Validate for PartialSources {
                     })
                     .collect();
 
-                let external_flist_list: Result<Vec<(PathBuf, Vec<String>)>> = external_flists?
+                let external_flist_groups: Result<Vec<PartialSourceFile>> = external_flists?
                     .into_iter()
-                    .map(|filename| {
-                        let file = File::open(&filename).into_diagnostic().wrap_err_with(|| {
-                            format!("Unable to open external flist file {:?}", filename)
-                        })?;
-                        let reader = BufReader::new(file);
-                        let lines: Vec<String> = reader
-                            .lines()
-                            .map(|line| {
-                                line.into_diagnostic().wrap_err_with(|| {
-                                    format!("Error reading external flist file {:?}", filename)
-                                })
-                            })
-                            .collect::<Result<Vec<String>>>()?;
-                        let lines = lines
-                            .iter()
-                            .filter_map(|line| {
-                                let line = line.trim();
-                                if line.is_empty()
-                                    || line.starts_with('#')
-                                    || line.starts_with("//")
-                                {
-                                    None
-                                } else {
-                                    Some(
-                                        line.split_whitespace()
-                                            .map(|s| s.to_string())
-                                            .collect::<Vec<_>>(),
-                                    )
-                                }
-                            })
-                            .flatten()
-                            .collect();
-                        Ok((filename.parent().unwrap().to_path_buf(), lines))
-                    })
-                    .collect();
-
-                let external_flist_groups: Result<Vec<PartialSourceFile>> = external_flist_list?
-                    .into_iter()
-                    .map(|(flist_dir, flist)| {
-                        Ok(PartialSourceFile::Group(Box::new(PartialSources {
-                            include_dirs: Some(
-                                flist
-                                    .clone()
-                                    .into_iter()
-                                    .filter_map(|file| {
-                                        if file.starts_with("+incdir+") {
-                                            Some(file.trim_start_matches("+incdir+").to_string())
-                                        } else {
-                                            None
-                                        }
-                                    })
-                                    .flat_map(|s| {
-                                        s.split('+').map(|s| s.to_string()).collect::<Vec<_>>()
-                                    })
-                                    .map(|dir| {
-                                        let prefixed = dir.prefix_paths(&flist_dir)?;
-                                        Ok(StringOrStruct(
-                                            PartialIncludeDir::from_str(&prefixed).unwrap(),
-                                        ))
-                                    })
-                                    .collect::<Result<_>>()?,
-                            ),
-                            defines: Some(
-                                flist
-                                    .clone()
-                                    .into_iter()
-                                    .filter_map(|file| {
-                                        if file.starts_with("+define+") {
-                                            Some(file.trim_start_matches("+define+").to_string())
-                                        } else {
-                                            None
-                                        }
-                                    })
-                                    .flat_map(|s| {
-                                        s.split('+').map(|s| s.to_string()).collect::<Vec<_>>()
-                                    })
-                                    .map(|file| {
-                                        if let Some(eq_idx) = file.find("=") {
-                                            (
-                                                file[..eq_idx].to_string(),
-                                                Some(StringOrStruct(PartialDefine {
-                                                    value: Some(file[eq_idx + 1..].to_string()),
-                                                    ..Default::default()
-                                                })),
-                                            )
-                                        } else {
-                                            (file.to_string(), None)
-                                        }
-                                    })
-                                    .collect(),
-                            ),
-                            files: Some(
-                                flist
-                                    .into_iter()
-                                    .filter_map(|file| {
-                                        if file.starts_with("+") {
-                                            None
-                                        } else {
-                                            // prefix path
-                                            Some(PartialSourceFile::File(file))
-                                        }
-                                    })
-                                    .map(|file| file.prefix_paths(&flist_dir))
-                                    .collect::<Result<Vec<_>>>()?,
-                            ),
-                            ..Default::default()
-                        })))
-                    })
+                    .map(|filename| parse_external_flist(&filename, |_| Ok(())))
                     .collect();
 
                 let post_env_files: Vec<PartialSourceFile> = if let Some(fls) = files {
@@ -1222,7 +1222,7 @@ impl Validate for PartialSources {
                             | PartialSourceFile::VerilogFile(_)
                             | PartialSourceFile::VhdlFile(_) => {
                                 // PartialSources .files item is pointing to PartialSourceFiles::file so do glob extension
-                                pre_glob_file.glob_file()
+                                pre_glob_file.expand_glob(!vctx.pre_output)
                             }
                             _ => {
                                 // PartialSources .files item is pointing to PartialSourceFiles::group so pass on for recursion
@@ -1280,7 +1280,9 @@ impl Validate for PartialSources {
                         .emit();
                     });
                 }
-                if override_files == Some(true) && (!include_dirs.is_empty() || !defines.is_empty())
+                if !vctx.pre_output
+                    && override_files == Some(true)
+                    && (!include_dirs.is_empty() || !defines.is_empty())
                 {
                     Warnings::OverrideFilesWithExtras(vctx.package_name.to_string()).emit();
                 }
@@ -1440,8 +1442,12 @@ impl GlobFile for PartialSourceFile {
     type Error = Error;
 
     fn glob_file(self) -> Result<Vec<PartialSourceFile>> {
-        // let mut partial_source_files_vec: Vec<PartialSourceFile> = Vec::new();
+        self.expand_glob(true)
+    }
+}
 
+impl PartialSourceFile {
+    fn expand_glob(self, warn_if_empty: bool) -> Result<Vec<PartialSourceFile>> {
         // Only operate on files, not groups
         match self {
             PartialSourceFile::File(ref path)
@@ -1459,7 +1465,9 @@ impl GlobFile for PartialSourceFile {
                             .into_diagnostic()
                             .wrap_err_with(|| format!("Glob match failed for {:?}", path))?
                             .to_str()
-                            .unwrap()
+                            .ok_or_else(|| {
+                                err!("InvalidPathEncoding: glob matched a non-UTF-8 path")
+                            })?
                             .to_string();
                         Ok(match self {
                             PartialSourceFile::File(_) => PartialSourceFile::File(file_str),
@@ -1472,7 +1480,7 @@ impl GlobFile for PartialSourceFile {
                         })
                     })
                     .collect::<Result<Vec<PartialSourceFile>>>()?;
-                if out.is_empty() {
+                if out.is_empty() && warn_if_empty {
                     Warnings::NoFilesForGlobPattern { path: path.clone() }.emit();
                 }
                 Ok(out)

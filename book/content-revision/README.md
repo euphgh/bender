@@ -8,7 +8,7 @@
 | 功能名称 | Path Dependency Content Locking |
 | 规范版本 | v1.1 |
 | Revision 格式 | `sha256-v1:<64 lowercase hex>` |
-| 文档状态 | P1 初版已实现；Q1 修订待实现与复验；P2–P4 planned |
+| 文档状态 | P1 Q1 修订已实现并通过 Linux 回归；平台/MSRV 待 CI；P2–P4 planned |
 | 目标代码 | Bender `0.32.1`，Rust edition 2024，MSRV 1.89.0 |
 | 开发目标 | 优先满足内部工程的锁定、完整性校验与产物追踪；保留上游贡献能力 |
 

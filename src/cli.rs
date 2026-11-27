@@ -101,6 +101,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
+    Revision(cmd::revision::RevisionArgs),
     Update(cmd::update::UpdateArgs),
     Path(cmd::path::PathArgs),
     Parents(cmd::parents::ParentsArgs),
@@ -200,6 +201,11 @@ pub fn main() -> Result<()> {
         }
     };
     log::debug!("root dir {:?}", root_dir);
+
+    // Standalone identity must bypass config, lockfile parsing, sessions and links.
+    if let Commands::Revision(args) = &cli.command {
+        return cmd::revision::run(&root_dir, args);
+    }
 
     // Parse the manifest file of the package.
     let manifest_path = root_dir.join("Bender.yml");
@@ -359,7 +365,7 @@ pub fn main() -> Result<()> {
                 .ok_or_else(|| err!("No command specified."))?;
             execute_plugin(&sess, plugin_name, plugin_args)
         }
-        Commands::Completion(_) | Commands::Init | Commands::Clean(_) => {
+        Commands::Completion(_) | Commands::Init | Commands::Clean(_) | Commands::Revision(_) => {
             unreachable!()
         }
     }

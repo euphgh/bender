@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod cmd;
 pub mod config;
+pub mod content_revision;
 pub mod diagnostic;
 pub mod git;
 pub mod lock;

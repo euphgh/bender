@@ -37,6 +37,7 @@ clap = { version = "4.0", features = ["derive", "env"] }
 clap_complete = "4.0"
 semver = { version = "1.0", features = ["serde"] }
 blake2 = "0.10"
+sha2 = "0.10"
 typed-arena = "2"
 dirs = "6"
 pathdiff = "0.2"

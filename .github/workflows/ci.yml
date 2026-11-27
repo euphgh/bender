@@ -40,6 +40,14 @@ jobs:
         run: cargo build
       - name: Cargo Test
         run: cargo test --workspace
+      - name: Content revision reference vectors
+        shell: bash
+        run: |
+          if command -v python3 >/dev/null 2>&1; then
+            python3 tests/content_revision/reference.py
+          else
+            echo "python3 unavailable; Rust golden-vector tests still run in Cargo Test"
+          fi
       - name: Run unit-tests
         run: tests/run_all.sh
         shell: bash

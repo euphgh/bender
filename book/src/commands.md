@@ -29,11 +29,14 @@ directories, and `Bender.lock` when present. Missing and empty lockfiles differ;
 the lockfile is hashed as bytes, without parsing or validating its dependencies.
 `-t` / `--target` is accepted for workflow compatibility and does not filter inputs.
 
-For `external_flists`, v1 hashes **only the `.f` file's raw bytes**. It does not
-expand the list, scan its include directories, or require its referenced files.
-Changes to files referenced only by `.f` do not change the revision. A file also
-listed directly in sources or covered by a declared include directory still counts.
-The usual `sources` and `script` commands continue expanding file lists.
+For `external_flists`, v1 hashes the filelist's raw bytes **and** the package-owned
+sources and include-directory contents identified by Bender's existing parser.
+Paths are relative to the filelist directory; all targets are included.
+The parser splits whitespace, recognizes `+incdir+` and `+define+`, and ignores
+other `+...` options. It does not support recursive `-f` directives (these are
+treated as source filenames), quoted paths with whitespace, or arbitrary EDA
+dialects. This is not complete EDA input validation. Ordinary build parsing is
+unchanged. Recalculate revisions produced by the earlier internal raw-only draft.
 
 The command is read-only and does not resolve, download, or verify dependencies.
 It requires neither Git nor an existing lockfile and ignores `Bender.local` and
