@@ -7,7 +7,7 @@
 | 子系统 | 职责 | 禁止依赖 |
 | :--- | :--- | :--- |
 | A. Content Revision Engine | 文件收集、路径规范化、文件 Hash、Canonical Encoding、Revision 生成/解析、独立查询 | Resolver、Checkout、Lockfile 更新、Verification Policy、Root 依赖解析结果 |
-| B. Content Locking | 为 Effective Path Dependency 计算 Revision、写入 Lockfile、迁移旧格式、维护 Update/Snapshot 写入路径 | 不决定何时拒绝不匹配依赖 |
+| B. Content Locking | 为 Effective Path Dependency 计算 Revision、写入 Lockfile、迁移旧格式、维护 Update/Snapshot/Clone 写入路径 | 不决定何时拒绝不匹配依赖 |
 | C. Content Verification | 读取 Expected、获取 Actual、比较、应用策略、生成诊断、接入命令 | 不修改内容，不写 Lockfile |
 
 ```text
@@ -154,7 +154,7 @@ pub fn verify_content_revision(
 ```
 
 ```rust
-// Locking：仅由 update/snapshot 等显式写入路径调用
+// Locking：由 update/snapshot 等授权接受入口调用；clone 使用专用解锁写入策略
 pub fn lock_path_package(
     package_root: &Path,
     manifest: &Manifest,
@@ -169,7 +169,7 @@ pub fn lock_path_package(
 | 文件/位置 | 现状 | 需要的改动 |
 | :--- | :--- | :--- |
 | `src/config.rs` `Manifest`/`Sources`/`SourceFile` | 保留所有 Target 下的源文件与 include dirs | 只读遍历；不新增解析器 |
-| `src/config.rs` `LockedPackage.revision` | `Option<String>` | 保持；Path 分支存 `sha256-v1:...` |
+| `src/config.rs` `LockedPackage.revision` | `Option<String>` | 保持；Path 分支存 `sha256-v1:...` 或 Unlocked null |
 | `src/config.rs` `LockedSource` | `Path`/`Git`/`Registry` | 不变；按类型决定 Revision 与校验 |
 | `src/resolver.rs` Path 分支 | `LockedPackage { revision: None, .. }` | 调用 Locking 计算 Content Revision |
 | `src/resolver.rs` `register_dependencies_in_lockfile` | Path Source 不读取 revision | 保持；不得当 Git hash 用 |
@@ -177,39 +177,46 @@ pub fn lock_path_package(
 | `src/lockfile.rs` `read_lockfile()` | 把 Path 转为绝对路径 | Hash 时重新相对化，绝不能用绝对路径 |
 | `src/cmd/update.rs` `run_plain()` | 写 Lockfile 后 checkout | 复用 `keep_locked`；范围内接受、范围外校验，新增依赖锁定；全部必要检查成功后写入（§4.3） |
 | `src/cmd/snapshot.rs` | 自己读/写 Lockfile，Path 写 `None` | 保留 Git 工作流和 CLI；复用 `write_lockfile`；受影响 Path 按目标 Source 计算 Revision，不再写 `None`；保留无关依赖（§3.8） |
-| `src/sess.rs` `Session::load_locked()` | 加载锁定依赖 | 可放共享校验入口（注意命令差异） |
-| `src/sess.rs` `SessionIo::checkout()` Path 分支 | 直接返回路径 | 校验后再返回 |
+| `src/cmd/clone.rs` | 写 Bender.local 和 Lockfile，目标及 Path 子依赖写 None | 保留显式解锁语义；范围受限，统一原子 Writer，前置检查先于持久化（§3.15） |
+| `src/cmd/audit.rs` | 用 version/revision 是否为空推断 Path/Git | 按 Source 类型判断，正确展示 Content Revision；不强制内容校验 |
+| `src/sess.rs` `Session::load_locked()` | 加载锁定依赖 | 保留共享加载，校验由命令 Scope/Policy 驱动 |
+| `src/sess.rs` `SessionIo::checkout()` Path 分支 | 直接返回路径 | 保持可复用；消费入口按命令 Scope 校验，禁止底层无条件校验 |
 | `src/cli.rs` `Commands` | 17 个命令 + 插件 | 新增 `Revision`、`Verify`；`revision` 提前分发 |
 | `src/cli.rs` Lockfile 缺失的隐式 update | 多数命令会触发 | `verify`/`revision --verify` 必须拦截 |
 | `src/cmd/revision.rs` | 不存在 | 新增：单行 Revision；`--verify`、`--files`、`--json`（MAY） |
 | `src/cmd/verify.rs` | 不存在 | 新增：默认/严格校验 |
 | `src/cmd/path.rs` | 打印前可能 checkout | 打印前校验目标 Path 依赖 |
-| `src/cmd/sources.rs` / `script.rs` | 先构造结果再写 stdout | 写 stdout 前完成校验 |
-| `src/diagnostic.rs` | `W01`–`W18` | 新增 Legacy/SourceMismatch 警告与稳定错误 code |
+| `src/cmd/sources.rs` / `script.rs` | 先构造结果再写 stdout | 写 stdout 前完成全图校验 |
+| `src/cmd/pickle.rs` / `fusesoc.rs` | 读取/生成产物 | 普通模式写产物前校验；fusesoc --single 保持 Root-only |
+| `src/cli.rs` package_links 公共前置操作 | 可能 Checkout、创建链接 | 显式 Verify/Verified Revision 提前进入只读路径；消费入口不得绕过校验 |
+| `src/diagnostic.rs` | `W01`–`W18` | 新增 Unlocked/SourceMismatch 警告与稳定错误 code |
 | `Cargo.toml` | 无 `sha2` | 添加 `sha2 = "0.10"` |
 
 ## 5.7 命令接入流程
 
+命令层按 §4.11 矩阵选择 Scope（None/All/Selected）和 Mode（Normal/Strict），由共享 Verification 服务计算、比较并复用单命令缓存。具体 Rust 类型和函数名由实现决定。
+
 ```text
 main()
-├── Init / Completion              → 提前返回
+├── Init / Completion → 提前返回
 ├── 定位 root_dir
-├── read_manifest(root_dir)        → Manifest（路径已 prefix 为绝对路径）
-├── Revision（无 --verify）        → 计算 Root Revision 并退出（不解析 lock、不建 Session；自身 lock 原始字节仍参与 Hash）
-├── load_config / Session::new
-├── 读 Bender.lock（若存在）
-├── Verify / Revision --verify 且 lock 缺失 → 报错退出（不隐式 update）
-├── Update / 隐式 update / 直接使用 lock
-├── sess.load_locked()
-├── 校验 allowlist                  → verify_path_dependencies(&sess, &locked)
-├── Revision --verify              → 严格校验后输出 Root Revision
-└── 分发子命令
+├── Plain Revision / --files → 独立 Engine，计算后退出
+├── load_config / Session::new（只读初始化）
+├── Verify / Revision --verify → 专用只读路径
+│   ├── 读取既有 Lockfile；缺失报错
+│   ├── 加载锁定依赖并执行全图 Normal/Strict 验证
+│   └── 返回结果或 Root Revision；不 Update/Checkout/修改 package_links
+├── 其他命令 → 保留原有 lock 缺失处理与依赖准备
+├── 根据命令职责选择消费校验范围或专用写入策略
+├── package_links 等公共前置流程（消费路径不得绕过校验）
+└── 命令分发；消费命令在内容交付/产物写入前完成所需校验
 ```
 
-校验 allowlist：`checkout`、`sources`、`script`、`path`、`pickle`、`verify`、`revision --verify`。
-不要无条件放进 `SessionIo::sources()`：`snapshot` 也调用它。Update/Snapshot 应在各自写入流程中按授权范围执行专门的计算与检查，不能绕过范围控制。
+不得在 `SessionIo::sources()`、`checkout()` 或 `Session::load_locked()` 无条件应用普通消费校验；它们也服务于 Update/Snapshot/Clone 等不同语义。允许在共享服务中复用校验能力，但策略必须由调用入口明确选择。Path 多参数输出前校验全部指定 Package；其他消费类命令全图校验，不按 Target 裁剪。Metadata/Vendor 等不新增强制全局内容校验。
 
-Update 在候选依赖图解析后、`write_lockfile()` 前处理 Path Revision；范围判断复用 `keep_locked`，包括 Source 一致性检查。Snapshot 必须以最终目标 Git Revision 对应的 Path 内容计算，不能直接假定本地开发目录相同。目标内容准备和所有前置检查完成前，不得持久化新的 Bender.local 或 Lockfile 版本选择状态。
+Update 在候选依赖图解析后、`write_lockfile()` 前处理 Path Revision，复用 `keep_locked`，包含 Source 一致性检查。Snapshot 以最终目标 Git Revision 对应 Path 内容计算，不能假定本地开发目录相同。Clone 保留原有目标与重新定位 Path 子依赖的 null，明确作为授权解锁而非计算错误降级。Snapshot/Clone 在目标准备及必要前置检查完成前不得持久化新的 Bender.local 或 Lockfile 版本选择状态。
+
+P2 审计所有 Lockfile 写入入口与依赖类型判断（例如 `revision == None`、`is_some()`），包括 Audit；不得把 Content Revision 当 Git Hash。Update/Snapshot/Clone 使用统一原子 Writer。
 
 ## 5.8 Lockfile 原子写
 
@@ -250,7 +257,7 @@ pub fn write_lockfile(locked: &Locked, path: &Path, root_dir: &Path) -> Result<(
 - 禁止用 mtime/size 判断内容未变；
 - 允许并行 Hash 不同文件，但编码顺序固定；v1 先串行；
 - 纯 Git 工程不得扫描 Git Package 源文件；
-- 校验发生在依赖访问/命令输出之前的统一阶段，新访问路径不得绕过。
+- 校验由命令策略统一驱动，在消费内容交付/产物写入前完成；新访问路径不得绕过，显式只读 Verify 不进入有副作用的公共初始化流程。
 
 并发修改检测：读前/读后比较关键元数据（长度、mtime、inode），异常返回 `ConcurrentModification`。
 这只能检测常见情况，不提供原子快照保证。Verification 只能证明**读取时**内容符合 Expected；

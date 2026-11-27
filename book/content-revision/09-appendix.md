@@ -137,6 +137,9 @@ if __name__ == "__main__":
 - [ ] Mismatch 不触发自动 update
 - [ ] Lock 写入原子化，内容相同不落盘
 - [ ] Snapshot 保留 Git 工作流与 CLI；维护受影响 Path 的目标内容 Revision，不接受无关变化
+- [ ] Clone 原有范围显式解锁为 null；普通消费警告允许，Strict 拒绝；Update/Snapshot 恢复锁定
+- [ ] Update/Snapshot/Clone 复用原子 Writer；Audit 等按 Source 类型分类
+- [ ] 消费命令按全图/指定范围校验，显式 Verify 提前进入只读路径，不修改 package_links
 - [ ] 选择性 Update 复用 `keep_locked`，范围外校验在写入前完成
 - [ ] 前置失败保留旧 Lock；写入后 Checkout 失败保留新 Lock
 - [ ] Root Revision 反映自身 Lockfile 原始字节，依赖校验独立

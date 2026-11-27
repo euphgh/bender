@@ -110,7 +110,7 @@ bender revision --verify
 | DP-05 | Root-level Verification | 依赖校验以当前 Root Package 的 Lockfile 为准 |
 | DP-06 | Acyclic Dependency | 不支持循环 Package 依赖 |
 | DP-07 | Determinism | 相同有效输入必须产生相同 Revision |
-| DP-08 | Explicit Acceptance | 只有显式 Update 或 Snapshot 在各自授权范围内才能接受新 Revision，不得隐式扩大范围 |
+| DP-08 | Explicit Acceptance | 只有显式 Update 或 Snapshot 在各自授权范围内才能接受新 Revision；Clone 仅可在其原有操作范围内显式解锁，不得隐式扩大范围 |
 | DP-09 | Source Isolation | 不得隐式纳入其他 Package 的源文件 |
 | DP-10 | Git Compatibility | 不改变现有 Git Dependency 的核心语义 |
 
@@ -131,7 +131,7 @@ bender revision --verify
 | ADR-11 | Revision 类型由有效 Source 类型决定 |
 | ADR-12 | 不实现源码快照存储与历史恢复 |
 | ADR-13 | Engine / Locking / Verification 解耦（v1.1） |
-| ADR-14 | 默认严格锁定，不引入 Opt-in 配置（v1.1） |
+| ADR-14 | 默认锁定，不引入 Opt-in 配置；Clone 是显式开发态解锁例外（Q8） |
 | ADR-15 | 外部 Revision 格式为 `sha256-v1:`（v1.1） |
 | ADR-16 | 嵌套 Package 所有权由本地文件系统判定（v1.1） |
 
@@ -156,11 +156,11 @@ bender revision --verify
 
 当前版本采用**严格锁定**，不采用上游候选的 Opt-in 策略：
 
-- 新生成或显式更新的 Lockfile 中，所有有效 Path Dependency 必须有 Content Revision；
+- 新增及授权更新范围内的有效 Path Dependency 必须有 Content Revision；范围外已有 Unlocked 保留并警告；仅 Clone 原有开发操作范围允许主动写入 `null`（§3.15），不得扩展为普通 Path 的解锁入口；
 - 已锁定的 Path Dependency 在使用时必须校验；
 - Mismatch 必须失败，不自动接受；
-- 旧 `revision: null` 普通模式警告并允许，严格模式拒绝，显式 Update 后迁移；
+- `revision: null` 表示 Unlocked（可能来自旧 Lockfile 或 Clone 开发态），普通消费模式警告并允许，严格模式拒绝；授权 Update 重新锁定；不新增 Development 字段或区分来源；
 - 不新增 `lock: true`、Package 级或 CLI 级启用开关。
 
 实现不得把该策略耦合进 Engine；未来应能在不改变 Hash 协议的前提下增加
-Package 级 Opt-in、Dependency 级 Opt-in、CLI 校验控制和不锁定本地开发依赖。
+Package 级 Opt-in、Dependency 级 Opt-in 或 CLI 校验控制；当前仅保留 Clone 原有开发态例外。

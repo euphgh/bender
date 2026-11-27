@@ -5,8 +5,8 @@
 | 阶段 | 目标 | 范围 | 退出标准 |
 | :--- | :--- | :--- | :--- |
 | P1 Standalone Content Revision | 独立内容标识 | 收集、所有权、路径、SHA-256、编码、`sha256-v1`、`bender revision`、Golden Vector | 无 Git/网络/Checkout/Lock 也能计算；与 Resolver 零依赖 |
-| P2 Lockfile Integration | 接入锁定 | Path Revision 序列化、Update、Snapshot、旧格式迁移、确定性原子写、Source/Revision 一致性 | 授权范围内 Path 自动锁定；范围外校验；前置失败保留旧 Lock；Git 行为不变 |
-| P3 Verification Integration | 建立校验 | Verification Status、默认严格策略、Checkout/Sources/Script/Path、Override、`verify`、`revision --verify` | Mismatch 阻断输出；Strict 完整；Verified Revision 可用 |
+| P2 Lockfile Integration | 接入锁定 | Path Revision 序列化、Update、Snapshot、Clone、Unlocked 迁移、确定性原子写、Source/Revision 一致性 | 授权范围内 Path 自动锁定；范围外校验；前置失败保留旧 Lock；Git 行为不变 |
+| P3 Verification Integration | 建立校验 | Verification Status、默认严格策略、Checkout/Sources/Script/Path/Pickle/Fusesoc、Override、`verify`、`revision --verify` | Mismatch 阻断输出；Strict 完整；Verified Revision 可用 |
 | P4 Regression & Optimization | 兼容与性能 | 多级依赖、Git 回归、Session 复用、性能、文档、`--files` | 全部回归通过；性能归档；用户文档完成 |
 | P5 Optional Upstream | 可选上游贡献 | 独立贡献 Engine、Opt-in 配置、策略调整、SBOM | 不属于内部交付前置条件 |
 
@@ -37,25 +37,28 @@ P1 补充任务：确认 Parser 接口与语义；保留 Filelist 原始输入�
 - `src/resolver.rs` Path 分支接入 Locking；
 - Update 集成：复用 `keep_locked` 支持全量、选择性、递归和 `--new-only`；范围内接受、范围外校验，写前完成全部必要检查；
 - Snapshot：保留 CLI 和 Git 工作流；维护受影响 Path 子依赖的目标内容 Revision，允许原有 Source 重新定位，不接受无关变化，不改子 Lock；
-- 原子写入后 Checkout 失败不回滚；前置失败保留旧 Lock，不提前持久化 Snapshot 版本选择状态；不实现完整事务回滚；
-- Legacy `null` 迁移；
+- 原子写入后 Checkout 失败不回滚；前置失败保留旧 Lock，不提前持久化 Snapshot/Clone 版本选择状态；不实现完整事务回滚；
+- Clone：原有范围内显式解锁为 Path null；统一 Writer，保留无关依赖；审计 Audit 等 Source 类型判断；
+- Unlocked（Legacy/Clone）迁移与授权重新锁定；
 - 确定性序列化、内容相同不重写、原子写；
 - Invalid/Unsupported Revision 不静默覆盖；
-- 测试 LOCK（含 LOCK-20 子用例、LOCK-21..24）、HASH-17..20、ADD-06..15、ADD-21..26、ADD-33 子用例。
+- 测试 LOCK（含 LOCK-20 子用例、LOCK-21..24）、HASH-17..20、ADD-06..15、ADD-21..26、ADD-33 子用例、CLONE-01..08、CMD-07。
 
-**退出**：新 Lock 为 Path 写 `sha256-v1:`；失败保留旧 Lock；移动/重复生成内容一致；Git 回归通过。
+**退出**：授权更新及新增 Path 写 `sha256-v1:`（Clone 显式解锁除外）；范围外 Unlocked 保留；前置失败保留旧 Lock、提交后 Checkout 失败保留新 Lock；Clone/Snapshot/Update 统一 Writer；移动/重复生成内容一致；Git 回归通过。
 
 ## 6.4 Phase 3 — Verification Integration
 
 - `VerificationStatus` 与策略分层；
 - 默认严格校验；
 - Checkout 集成；
-- Sources、Script、Path、Pickle 集成；
+- Sources、Script、Path、Pickle、普通 Fusesoc 集成；命令矩阵、Target 无关全图校验与 Path 指定范围；
+- 显式 Verify/Verified Revision 在隐式 Update、Checkout、package_links 修改前进入只读路径；
+- 元数据、Vendor、Fusesoc --single、插件保留各自原有语义；
 - Local Override：Declared/Locked/Effective Source，`SourceMismatch`；
 - `bender verify` / `--strict`；
 - `bender revision --verify`；
-- Mismatch / Legacy / SourceMismatch 诊断；
-- 测试 ADD-07..15、ADD-27..32、LOCK。
+- Mismatch / Unlocked / SourceMismatch 诊断；Clone 开发态普通消费允许、Strict 拒绝；
+- 测试 ADD-07..15、ADD-27..32、LOCK、CMD-01..10、CLONE-03..05。
 
 **退出**：Mismatch 时 stdout 无有效脚本/路径；Strict 拒绝未锁定与 Override 不一致；
 `revision --verify` 失败无 Revision 输出、成功与 `revision` 一致。
@@ -126,20 +129,20 @@ P1 补充任务：确认 Parser 接口与语义；保留 Filelist 原始输入�
 
 ### B. Lockfile Integration（7）
 
-- [ ] Path Dependency 自动生成 Content Revision
+- [ ] 新增/授权更新 Path 自动生成 Content Revision，Clone 显式解锁例外
 - [ ] 复用原有 `revision` 字段
 - [ ] 支持旧版 Lockfile 迁移
 - [ ] Update 写入前失败保留旧 Lockfile；写入后 Checkout 失败保留新 Lockfile
 - [ ] 保持 Git Revision 原有行为
-- [ ] 所有新增 Lockfile 写入路径保持 Source 与 Revision 类型一致
+- [ ] Update/Snapshot/Clone 全部写入路径统一原子 Writer，保持 Source 与 Revision 类型一致，Audit 正确分类
 - [ ] 纯 Git 工程不产生无必要的源文件扫描
 
 ### C. Verification & CLI（8）
 
 - [ ] Checkout 强制校验已锁定的 Path Dependency
-- [ ] Sources 和 Script 在校验后输出
+- [ ] Sources/Script/Pickle/Fusesoc/Path 按命令矩阵校验后输出，其他命令不被误拦截
 - [x] 实现只读 `bender revision`
-- [ ] 实现 `bender verify` 与严格模式
+- [ ] 实现 `bender verify` 与严格模式；拒绝 Clone/Legacy Unlocked，避免公共前置副作用
 - [ ] Revision Mismatch 不触发自动 Update
 - [ ] Locking 与 Verification Policy 完全解耦
 - [ ] 临时 Local Override 不被报告为已锁定且一致
@@ -159,7 +162,7 @@ P1 补充任务：确认 Parser 接口与语义；保留 Filelist 原始输入�
 ## 6.9 提交策略
 
 - P1 独立提交：Engine + 单元测试 + `revision`；
-- P2 按“解析 → update → snapshot → 原子写”拆分；
+- P2 按“解析 → update → snapshot → clone/audit → 统一原子写”拆分；
 - P3 按命令逐个接入，每个命令附集成测试；
 - P4 回归、性能、文档单独提交；
 - 每个提交保持 `cargo test --workspace`、`cargo clippy` 通过。

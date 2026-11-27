@@ -21,7 +21,7 @@
 
 - **Identity**：Revision 只描述 Package 自身内容；
 - **Locking**：Lockfile 记录当前工程接受的依赖 Revision；
-- **Verification**：使用依赖时校验实际内容，只有显式 Update 或 Snapshot 在各自授权范围内才能接受变化。
+- **Verification**：使用依赖时校验实际内容，只有显式 Update 或 Snapshot 在各自授权范围内才能接受新 Revision；Clone 可在其授权范围内显式解锁进入开发态，严格校验拒绝未锁定依赖。
 
 ## v1.1 关键变更
 
@@ -47,13 +47,15 @@
 - Q2–Q5 已确认：Snapshot 保留原 Git 工作流（[§3.8](./03-lockfile.md#38-snapshot-行为)）；选择性 Update 复用 `keep_locked`（[§4.3](./04-cli.md#43-bender-update)）；Lockfile 提交后 Checkout 失败不回滚（[§3.10](./03-lockfile.md#310-写入安全)）；Root Revision 反映自身 Lockfile（[§4.8](./04-cli.md#48-bender-revision)）。
 - P1 验证与范围见 [10-p1-validation](./10-p1-validation.md)。
 
+- Q8 已确认：按命令职责决定校验范围；Clone 保留现有开发工作流并显式写入 Unlocked（`null`），不新增开发态字段；Update/Snapshot 恢复锁定。见 [§3.15](./03-lockfile.md#315-clone-开发态) 和 [§4.11](./04-cli.md#411-哪些命令执行校验)。
+
 ## 文档地图
 
 | 文件 | 内容 | 主要读者 |
 | :--- | :--- | :--- |
 | [01-requirements](./01-requirements.md) | 背景、目标、非目标、术语、原则、核心决策 | 所有人 |
 | [02-specification](./02-specification.md) | Hash 输入集合、所有权、路径、编码协议、Revision 格式 | 实现、测试 |
-| [03-lockfile](./03-lockfile.md) | Lockfile 格式、Source 语义、Snapshot、确定性、迁移 | 实现、评审 |
+| [03-lockfile](./03-lockfile.md) | Lockfile 格式、Source 语义、Snapshot/Clone、确定性、迁移 | 实现、评审 |
 | [04-cli](./04-cli.md) | 命令行为、校验策略、`revision` / `verify`、诊断 | 实现、评审 |
 | [05-implementation](./05-implementation.md) | 三子系统架构、API、源码落点、原子写、性能 | 实现 |
 | [06-plan](./06-plan.md) | 5 个阶段、前置调研、31 项 DoD、构建命令 | 项目管理 |

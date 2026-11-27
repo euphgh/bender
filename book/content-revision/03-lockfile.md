@@ -55,12 +55,12 @@ source:
 
 | `revision` 值 | 状态 | 行为 |
 | :--- | :--- | :--- |
-| `null` | Legacy Unlocked | 普通模式警告并允许；严格模式拒绝 |
+| `null` | Unlocked（旧 Lockfile 或 Clone 开发态） | 普通模式警告并允许；严格模式拒绝 |
 | 合法 `sha256-v1:` | Content Locked | 必须校验 |
 | `sha256:` 或未知协议 | Unsupported | 拒绝 |
 | 其他非法字符串 | Invalid | 拒绝 |
 
-新增及处于授权更新范围内的 Path Dependency 必须具有有效 Content Revision。范围外已有 Legacy `null` 可保留并警告，不得隐式迁移；详见 [04-cli](./04-cli.md) §4.3。
+新增及处于授权更新范围内的 Path Dependency 必须具有有效 Content Revision，唯有 §3.15 定义的 Clone 显式解锁操作可以主动写入 `null`。范围外已有 Unlocked 可保留并警告，不得隐式迁移；详见 [04-cli](./04-cli.md) §4.3。`null` 本身不区分历史遗留与开发态，不新增字段。计算、解析或校验失败绝不得降级为 Unlocked。
 
 ## 3.4 Declared / Locked / Effective Source
 
@@ -128,7 +128,7 @@ Revision 更新本身不得改变 Source。允许原有 Snapshot 语义要求的
 
 ### 3.8.4 更新范围
 
-Snapshot 仅接受其原有操作范围内的状态变化。无关 Path Dependency 保留原锁定 Revision（包括已有 Legacy `null`），不得隐式接受其内容变化。受影响 Path 的计算和必要检查必须在 Lockfile 写入前完成；前置检查失败不得提前持久化 Bender.local 等版本选择状态。缓存或临时 Checkout 副作用不要求回滚。
+Snapshot 仅接受其原有操作范围内的状态变化。无关 Path Dependency 保留原锁定 Revision（包括已有 Unlocked `null`），不得隐式接受其内容变化。受影响 Path 的计算和必要检查必须在 Lockfile 写入前完成；前置检查失败不得提前持久化 Bender.local 等版本选择状态。缓存或临时 Checkout 副作用不要求回滚。
 
 ## 3.9 Lockfile 确定性与可移植性
 
@@ -174,18 +174,18 @@ v1 不修改现有 Bender 的路径序列化协议，也不引入 Lockfile Seman
 - 复用 Bender 的文件锁/并发控制（`src/lock.rs` 的 `FsLock`）；
 - 内容相同不修改文件内容或时间戳。
 
-Lockfile 原子替换成功是锁定状态的提交点。之后的 Checkout 失败返回非零，但不自动回滚新 Lockfile，也不要求回滚已产生的缓存或 Checkout 副作用。完整的 Lockfile、Bender.local 与工作目录跨资源事务不属于 v1 范围。Snapshot 前置检查失败不得提前提交版本选择状态（§3.8）。
+Lockfile 原子替换成功是锁定状态的提交点。之后的 Checkout 失败返回非零，但不自动回滚新 Lockfile，也不要求回滚已产生的缓存或 Checkout 副作用。完整的 Lockfile、Bender.local 与工作目录跨资源事务不属于 v1 范围。Snapshot 和 Clone 前置检查失败不得提前提交版本选择状态（§3.8、§3.15）。
 
 > 当前 `write_lockfile()`（`src/lockfile.rs`）直接 `File::create`，不是原子写；
-> `snapshot` 绕过它直接写文件。两处都要统一改造，见 [05-implementation](./05-implementation.md)。
+> `snapshot` 和 `clone` 绕过它直接写文件。Update、Snapshot、Clone 三个入口均须复用统一原子 Writer，见 [05-implementation](./05-implementation.md)。
 
-## 3.11 Legacy 迁移
+## 3.11 Unlocked 与 Legacy 迁移
 
-旧 Lockfile 的 `revision: null`：
+Path 的 `revision: null`（旧 Lockfile 或 Clone 开发态）：
 
 - 普通模式允许使用并警告；
 - 严格模式拒绝；
-- 全量 `bender update` 自动迁移全部有效 Legacy Path；选择性 Update 仅迁移授权范围内的 Legacy Path，范围外保留并警告；
+- 全量 `bender update` 锁定全部有效 Unlocked Path；选择性 Update 仅锁定授权范围内的 Unlocked Path，范围外保留并警告；Clone 开发态也适用相同规则；
 - 读取 Lockfile 时不得自动迁移；
 - 不得静默把 `null` 替换为计算值。
 
@@ -255,3 +255,23 @@ Engine 自身不得递归计算依赖 Package 的 Revision，因此不会引入 
 - 是否错误地当 Git Revision 使用。
 
 不得把 YAML 格式兼容等同于行为兼容。依赖 Content Revision 的工程必须使用支持该功能的 Bender 版本。Q9 属于发布验证风险：在发布前使用上一版二进制完成上述实验，并验证新版对可能被旧版重置为 `null` 的 Lockfile 的 Legacy 行为；根据实际结果决定迁移说明及是否需要版本门禁，不预先新增 Lockfile 字段。
+
+## 3.15 Clone 开发态
+
+### 3.15.1 显式解锁
+
+保留现有 `bender clone <pkg>` CLI、支持的 Source 类型、工作目录及 Bender.local 开发 Override 语义。Clone 是显式进入未锁定开发状态的操作，而不是接受新 Content Revision 的操作。按照原有 Clone 语义转为本地 Path 的目标 Package 及重新定位的 Path 子依赖，其 Lockfile 记录为 Path Source、`version: null`、`revision: null`。无需为此计算 Content Revision；不得为普通 Path 提供额外解锁入口。
+
+仅允许改变原有 Clone 操作涉及的 Package，不改变无关依赖的 Source 或 Revision，不修改子 Package 自身 Lockfile。不新增 Development 字段、配置开关或独立状态类型；所有 Path `null` 统一表示 Unlocked。
+
+### 3.15.2 使用和恢复锁定
+
+- 普通依赖消费命令对 Unlocked 发出警告并允许，仍执行原有依赖访问所需的正常检查；不得把 Unlocked 报告为已校验一致。
+- `verify --strict` 和 `revision --verify` 必须拒绝 Unlocked。
+- 显式 Update 按 §4.3 授权范围重新计算并锁定，范围外 Unlocked 保留并警告。全量 Update 会锁定 Clone 开发依赖，之后内容修改触发 Mismatch。
+- Snapshot 按 §3.8 重新关联 Git，并锁定其受影响 Path 子依赖；不自动解锁或接受无关变化。
+- Clone 造成 Root Lockfile 字节变化时，Root Revision 按 §4.8 正常变化。
+
+### 3.15.3 写入边界
+
+Clone 必须复用统一原子 Lockfile Writer，遵守现有 Frozen/Locked 限制。完成原有目标准备、合法 Source 转换、受影响范围确定和必要前置检查后才可持久化 Bender.local 与 Lockfile 版本选择状态。前置检查失败时保留原 Lockfile 和持久化版本选择状态；不得将无效/不支持的 Revision 或其他错误当作解锁理由。跨文件事务回滚不是 v1 目标；缓存与临时 Checkout 副作用按 §3.10 处理。

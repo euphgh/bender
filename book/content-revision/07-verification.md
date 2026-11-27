@@ -43,7 +43,7 @@ Golden 向量实际保存在 `tests/content_revision/golden.json`，Python 参�
 | HASH-14 | 复制 Package 到另一台机器 | 相同输入产生相同 Revision |
 | HASH-15 | 对 Package 执行 `git init` | Revision 不变 |
 | HASH-16 | 创建普通 Git Commit（受管理内容不变） | Revision 不变 |
-| HASH-17 | Update/Snapshot 改变 Root Lockfile 原始字节 | Root Revision 变化 |
+| HASH-17 | Update/Snapshot/Clone 改变 Root Lockfile 原始字节 | Root Revision 变化 |
 | HASH-18 | Update 写入前失败，Root 其他输入不变 | Root Revision 不变 |
 | HASH-19 | 写入成功后 Checkout 失败 | Root Revision 反映新 Lockfile；若依赖未满足则 Verified Revision 失败 |
 | HASH-20 | 无输入变化的重复 Update | Root Revision 不变 |
@@ -159,7 +159,7 @@ CI 无 `python3` 时可跳过，发布前必须人工执行一次。
 | LOCK-20c | Recursive Update | 递归范围内允许更新 |
 | LOCK-20d | Recursive Update 的共享依赖 | 授权范围内允许更新共享依赖 |
 | LOCK-20e | `--new-only` 且已有 Path 内容变化 | 写入前失败 |
-| LOCK-20f | 范围外 Legacy `null` | 保留并警告 |
+| LOCK-20f | 范围外 Unlocked `null`（Legacy/Clone） | 保留并警告 |
 | LOCK-20g | 合法新增 Path Dependency | 计算并锁定 |
 | LOCK-20h | `--no-checkout` 且范围外 Mismatch | 写入前失败 |
 | LOCK-20i | 范围外 Source 未授权变化 | 写入前失败 |
@@ -167,6 +167,34 @@ CI 无 `python3` 时可跳过，发布前必须人工执行一次。
 | LOCK-22 | 原子替换失败 | 原 Lock 不变 |
 | LOCK-23 | 写入成功后 Checkout 失败 | 返回非零，保留新 Lock |
 | LOCK-24 | Snapshot 目标内容准备失败 | 原 Lock 与持久化版本选择状态不变 |
+
+### Clone 开发态（CLONE，Q8）
+
+| ID | 场景 | 期望 |
+| :--- | :--- | :--- |
+| CLONE-01 | Git 依赖 Clone | 原有 CLI/Override/Source 转换保留；目标 Path revision/version 为 null |
+| CLONE-02 | Clone 重新定位 Path 子依赖 | 仅原有操作范围内显式解锁；无关 Source/Revision、子 Lock 不变 |
+| CLONE-03 | Clone 后反复修改 RTL，执行普通消费 | 警告并允许；不隐式 Update，不把 Unlocked 报告为已验证 |
+| CLONE-04 | Clone 后 Strict Verify / Verified Revision | 非零，无正常 Revision 输出，文件不变 |
+| CLONE-05 | 授权 Update 后再修改 Clone 内容 | 重新锁定；之后 Mismatch 拒绝；范围外 Unlocked 保留 |
+| CLONE-06 | Clone → Git commit → Snapshot | Git 锁定恢复；受影响 Path 子依赖按目标内容锁定 |
+| CLONE-07 | Clone 前置检查失败或原子替换失败 | 前置失败保留原 Lock 和版本选择状态；替换失败保留旧 Lock；无跨资源回滚承诺 |
+| CLONE-08 | Clone 遇到 Frozen/Locked 限制、非法 Revision 或其他错误 | 遵守限制；不得利用错误或无关范围隐式解锁 |
+
+### 命令校验矩阵（CMD，Q8）
+
+| ID | 场景 | 期望 |
+| :--- | :--- | :--- |
+| CMD-01 | checkout/sources/script/pickle/fusesoc 存在已锁定 Path Mismatch | 非零；无正常输出或新产物，已有输出文件不被提前截断 |
+| CMD-02 | Mismatch 位于未激活 Target 的依赖 | 全图消费校验仍失败 |
+| CMD-03 | path 指定多个 Package，其中一个 Mismatch | 非零，无任何正常路径输出 |
+| CMD-04 | path 仅指定一致 Package，其他无关依赖 Mismatch | 不因无关依赖强制全图校验而失败 |
+| CMD-05 | fusesoc --single，缺少 Lockfile 或依赖 | 保留 Root-only 行为，不新增隐式 Update/全图校验 |
+| CMD-06 | packages/parents/config/audit/vendor 有无关 Mismatch | 不因新增强制内容校验而失败；保留原有其他错误语义 |
+| CMD-07 | Audit 遇到 Git、Content Locked Path、Unlocked Path | 按 Source 分类；不把 Content Revision 当 Git Hash |
+| CMD-08 | verify / revision --verify，存在 package_links 或缺失 Checkout/Lock | 不下载、不 Checkout、不生成 Lock、不修改链接；按既有验证语义失败或成功 |
+| CMD-09 | Update/Snapshot/Clone 遇到旧 Revision Mismatch | 专用授权策略生效，不被普通消费校验误拦截；范围约束保持 |
+| CMD-10 | 外部插件、clean/init/completion | 保留原有分发与操作语义；不新增隐式内容验证保证 |
 
 ## 7.6 DEP：多级依赖
 
