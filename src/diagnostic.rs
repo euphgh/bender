@@ -497,26 +497,26 @@ impl Errors {
     }
 }
 
+/// Initialize the process-global renderer before any unit test creates a Report.
+/// Library integration tests still exercise the Engine without CLI initialization.
+#[cfg(test)]
+pub(crate) fn init_test_diagnostics() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        Diagnostics::init(HashSet::from(["W02".to_string(), "E30".to_string()]));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Mutex, Once};
+    use std::sync::Mutex;
 
-    static TEST_INIT: Once = Once::new();
     static TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    /// Helper to initialize diagnostics once for the entire test run.
-    fn setup_diagnostics() {
-        TEST_INIT.call_once(|| {
-            // We use an empty set for the global init in tests
-            // or a specific set if needed.
-            Diagnostics::init(HashSet::from(["W02".to_string(), "E30".to_string()]));
-        });
-    }
 
     fn with_test_lock(f: impl FnOnce()) {
         let _guard = TEST_LOCK.lock().unwrap();
-        setup_diagnostics();
+        init_test_diagnostics();
         Diagnostics::get().emitted.lock().unwrap().clear();
         f();
     }
@@ -615,7 +615,7 @@ mod tests {
 
     #[test]
     fn test_stderr_contains_caused_by_chain() {
-        setup_diagnostics();
+        init_test_diagnostics();
         let report = format!(
             "{:?}",
             miette::miette!("root cause").wrap_err("outer context")

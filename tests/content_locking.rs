@@ -154,6 +154,13 @@ fn recursive_shared_dependency_and_new_only_scope() {
     );
     success(root.path(), &["update"]);
     let before = lock(root.path());
+    let debug = success(root.path(), &["-vv", "script", "flist"]);
+    assert_eq!(
+        String::from_utf8_lossy(&debug.stderr)
+            .matches("content revision hash:")
+            .count(),
+        3
+    );
     put(root.path(), "c/rtl.sv", "new");
     assert!(!run(root.path(), &["update", "a"]).status.success());
     success(root.path(), &["update", "a", "--recursive"]);

@@ -336,6 +336,7 @@ mod tests {
     use super::*;
     #[test]
     fn command_cache_reuses_content_and_detects_changes() {
+        crate::diagnostic::init_test_diagnostics();
         let root = tempfile::tempdir().unwrap();
         std::fs::write(
             root.path().join("Bender.yml"),

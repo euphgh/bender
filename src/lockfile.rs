@@ -116,6 +116,7 @@ mod tests {
     use super::*;
     #[test]
     fn replacement_is_deterministic_and_skips_identical_bytes() {
+        crate::diagnostic::init_test_diagnostics();
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("Bender.lock");
         let locked = Locked {
@@ -135,6 +136,7 @@ mod tests {
     }
     #[test]
     fn invalid_path_revision_does_not_replace_existing_lock() {
+        crate::diagnostic::init_test_diagnostics();
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("Bender.lock");
         std::fs::write(&path, "old").unwrap();
@@ -158,6 +160,7 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn failed_atomic_replacement_keeps_existing_destination() {
+    crate::diagnostic::init_test_diagnostics();
     let root = tempfile::tempdir().unwrap();
     let destination = root.path().join("Bender.lock");
     std::fs::create_dir(&destination).unwrap();
