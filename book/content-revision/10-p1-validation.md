@@ -57,7 +57,7 @@ Windows 大小写冲突采用保守拒绝；控制字符文件名只在支持的
 上述测试函数中包含多个场景；不把 33 个测试函数等同于整个 122 项 P1–P4 计划已完成。
 没有执行 P4 大规模性能 Benchmark。元数据检测不是原子快照，不保证抵御所有并发写入。
 
-## Q1 修订待复验
+## Q1 修订时的待复验清单（历史）
 
 - [ ] 确认并复用现有 Filelist Parser；纳入 Filelist 本身及解析出的自有 Source/Include，保持普通构建语义。
 - [ ] 更新旧 raw_bytes / independently_declared / literal_names 等用例中与新语义冲突的断言，保留仍适用的测试。

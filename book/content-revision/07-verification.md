@@ -1,10 +1,10 @@
 # 7. 验证计划
 
-共 **122** 个验收用例：原有 85 个（HASH/SRC/ENC/LOCK/DEP/GIT）+ v1.1 新增 37 个（ADD）。
+基础目录含 **122** 项（原有 85 项 + ADD 37 项），另有 Q1–Q8 补充的 FLIST、CLONE、CMD、子用例及平台验证项；这不是当前自动测试函数总数。
 
 P1 实际落地及本机结果见 [10-p1-validation](./10-p1-validation.md)。
 Golden 向量实际保存在 `tests/content_revision/golden.json`，Python 参考实现为
-`tests/content_revision/reference.py`。原 P1 `.f` 仅 Hash 原始字节用例属于历史验证。Q1 修订后必须更新与旧规则冲突的断言，并新增 FLIST 系列；尚未执行新规则测试。
+`tests/content_revision/reference.py`。原 P1 `.f` 仅 Hash 原始字节用例属于历史验证。Q1 修订断言与 FLIST 覆盖已更新并执行。当前完整结果见 [集成验证记录](./11-integration-validation.md)。
 
 ## 7.1 测试分层与落点
 

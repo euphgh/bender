@@ -1,5 +1,7 @@
 # 6. 开发计划
 
+**2026-11-28 状态**：P1–P3 已实现；P4 Linux、Rust 1.89、兼容实验与性能验证已完成。Windows/macOS 实机 CI 为未完成的发布门禁。见 [集成验证记录](./11-integration-validation.md)。
+
 ## 6.1 阶段划分
 
 | 阶段 | 目标 | 范围 | 退出标准 |
@@ -26,7 +28,7 @@ Phase 1 必须完全独立于 Path Dependency Locking。Phase 5 不得修改已�
 **P1 实现记录（2026-11-28）**：Q1 修订已实现并通过 Linux 回归，
 Filelist 原始字节及现有 Parser 识别的 Source/Include 均已纳入。
 32 项集成测试、工作区 88 项测试、5 组 Golden 与 Shell 回归通过。
-平台/MSRV 待 CI。完整记录见 [P1 验证记录](./10-p1-validation.md)。
+Rust 1.89 已通过完整工作区测试；Windows/macOS 待 CI。完整记录见 [P1 验证记录](./10-p1-validation.md)。
 
 **退出**：Q1 修订实现完成且 FLIST 系列适用用例通过；`cargo test --workspace` 通过；Rust/Python Golden 一致；`bender revision` 在无 Git、无 Lock、
 断网、依赖未 Checkout 的工程中可用；Engine 不引用 Resolver/Checkout/Session。
@@ -114,7 +116,7 @@ Filelist 原始字节及现有 Parser 识别的 Source/Include 均已纳入。
 不得静默改变 Content Revision 核心语义。任何影响文件集合、Canonical Encoding 或 Revision 协议的变更，
 必须在正式发布前明确确认。Q1 为冻结前确认的修订，保留 `sha256-v1:`；正式冻结后改变协议语义必须升级版本。
 
-## 6.8 Definition of Done（P1 Q1 已实现及本机复验；平台/MSRV 待 CI；P2–P4 待实施）
+## 6.8 Definition of Done（P1–P4 本机实现与验证完成；Windows/macOS 发布验证待 CI）
 
 ### A. Content Revision Engine（8）
 
@@ -129,35 +131,40 @@ Filelist 原始字节及现有 Parser 识别的 Source/Include 均已纳入。
 
 ### B. Lockfile Integration（7）
 
-- [ ] 新增/授权更新 Path 自动生成 Content Revision，Clone 显式解锁例外
-- [ ] 复用原有 `revision` 字段
-- [ ] 支持旧版 Lockfile 迁移
-- [ ] Update 写入前失败保留旧 Lockfile；写入后 Checkout 失败保留新 Lockfile
-- [ ] 保持 Git Revision 原有行为
-- [ ] Update/Snapshot/Clone 全部写入路径统一原子 Writer，保持 Source 与 Revision 类型一致，Audit 正确分类
-- [ ] 纯 Git 工程不产生无必要的源文件扫描
+- [x] 新增/授权更新 Path 自动生成 Content Revision，Clone 显式解锁例外
+- [x] 复用原有 `revision` 字段
+- [x] 支持旧版 Lockfile 迁移
+- [x] Update 写入前失败保留旧 Lockfile；写入后 Checkout 失败保留新 Lockfile
+- [x] 保持 Git Revision 原有行为
+- [x] Update/Snapshot/Clone 全部写入路径统一原子 Writer，保持 Source 与 Revision 类型一致，Audit 正确分类
+- [x] 纯 Git 工程不产生无必要的源文件扫描
 
 ### C. Verification & CLI（8）
 
-- [ ] Checkout 强制校验已锁定的 Path Dependency
-- [ ] Sources/Script/Pickle/Fusesoc/Path 按命令矩阵校验后输出，其他命令不被误拦截
+- [x] Checkout 强制校验已锁定的 Path Dependency
+- [x] Sources/Script/Pickle/Fusesoc/Path 按命令矩阵校验后输出，其他命令不被误拦截
 - [x] 实现只读 `bender revision`
-- [ ] 实现 `bender verify` 与严格模式；拒绝 Clone/Legacy Unlocked，避免公共前置副作用
-- [ ] Revision Mismatch 不触发自动 Update
-- [ ] Locking 与 Verification Policy 完全解耦
-- [ ] 临时 Local Override 不被报告为已锁定且一致
-- [ ] `bender revision --verify` 可直接供构建系统使用
+- [x] 实现 `bender verify` 与严格模式；拒绝 Clone/Legacy Unlocked，避免公共前置副作用
+- [x] Revision Mismatch 不触发自动 Update
+- [x] Locking 与 Verification Policy 完全解耦
+- [x] 临时 Local Override 不被报告为已锁定且一致
+- [x] `bender revision --verify` 可直接供构建系统使用
 
 ### D. Correctness & Quality（8）
 
-- [ ] 验证多级依赖与子 Lockfile 独立性
-- [ ] 检测循环依赖及内容自引用
-- [ ] 通过既有 Git 功能回归测试
-- [ ] 完成性能与内存 Benchmark
-- [ ] 完成用户文档及迁移说明
+- [x] 验证多级依赖与子 Lockfile 独立性
+- [x] 检测循环依赖及内容自引用
+- [x] 通过既有 Git 功能回归测试
+- [x] 完成性能与内存 Benchmark
+- [x] 完成用户文档及迁移说明
 - [x] 嵌套 Package 所有权边界明确且可测试
-- [ ] 默认严格锁定满足内部工程需求
-- [ ] 后续可在不改变 Hash 协议的前提下增加 Opt-in 策略
+- [x] 默认严格锁定满足内部工程需求
+- [x] 后续可在不改变 Hash 协议的前提下增加 Opt-in 策略
+
+未完成的发布验证：
+
+- [ ] Windows/macOS 实机测试及 Windows 已有 Lockfile 原子替换验证。
+- [ ] 正式发布前协议冻结与发布审阅；不把本机验证等同于正式发布。
 
 ## 6.9 提交策略
 

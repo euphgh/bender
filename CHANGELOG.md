@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) a
 
 ## Unreleased
 ### Breaking Changes
+- Path dependencies are content-locked on authorized updates; ordinary consumers reject changed locked contents. Managed symlinks, external source paths and explicit cross-package source references are rejected during content calculation.
+- Built-in `revision` and `verify` commands shadow same-named plugins. Older Bender versions can reset Path content locks; use the new binary for integrity verification.
 - script: Upgrade the templating engine from Tera 1 to Tera 2. Custom templates passed to `bender script template --template` may need updating. See the [Tera migration guide](https://github.com/Keats/tera/blob/master/MIGRATION.md) for the full list. The output of all built-in formats is unchanged.
 
 ### Added
+- Standalone `revision` / `--files`, read-only `verify` / `--strict`, and `revision --verify`, using versioned SHA-256 identities including supported filelist sources and include contents.
+- Scoped Path locking for Update and Snapshot, explicit Clone development unlocks, and shared atomic lockfile writes.
 - script: expose `all_headers` to templates — the fine-grained, transitive, deduplicated set of header files Slang resolved via `` `include `` for the kept trees. Populated whenever the Slang pass runs (`--top`/`--trim-incdirs`/`--broken`/`--encrypted`).
 
 ### Changed

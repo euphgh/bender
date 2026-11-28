@@ -36,7 +36,10 @@ dependencies:
 ```
 
 ### Path Dependencies
-Path dependencies point to a local directory. They are never versioned; Bender simply uses the code found at that location.
+Path dependencies point to a local directory. Bender records a versioned SHA-256
+content identity for their package-owned files in the root lockfile. A Path
+dependency inside a Git repository still uses a content revision, not Git HEAD.
+This detects changes but does not retain or restore historical source contents.
 ```yaml
 dependencies:
   my_local_ip: { path: "../local_ips/my_ip" }
@@ -124,8 +127,29 @@ When submodules are disabled, Bender emits a warning for each dependency that ca
 
 When you run `bender update`, Bender performs the following:
 1.  **Resolution:** It scans the entire dependency tree and finds a set of versions that satisfy all constraints.
-2.  **Locking:** The exact versions and Git commit hashes are written to [`Bender.lock`](./lockfile.md).
+2.  **Locking:** Exact Git revisions and authorized Path content revisions are written to [`Bender.lock`](./lockfile.md).
 
 For details on updating dependencies, see [Adding and Updating Dependencies](./workflow/dependencies.md)
 
-**Reproducibility:** Once a [`Bender.lock`](./lockfile.md) exists, running `bender checkout` will always download the exact same code, even if newer compatible versions have been released. Always commit your [`Bender.lock`](./lockfile.md) to version control.
+**Git reproducibility:** Once a [`Bender.lock`](./lockfile.md) exists, running `bender checkout` will always download the exact same code, even if newer compatible versions have been released. Always commit your [`Bender.lock`](./lockfile.md) to version control.
+
+
+## Local content and development
+
+Use `bender update` to accept current Path contents. Subsequent checkout/source/
+script operations reject changes to locked content. Selective updates accept
+only their authorized scope; unrelated mismatches must be resolved or included
+in an explicit update.
+
+Old `revision: null` entries and Clone development dependencies warn during
+ordinary use. `bender verify --strict` rejects them until an authorized update
+locks their current content. A temporary `Bender.local` override is a source
+mismatch, not proof that the replacement matches the original lock.
+
+Each package owns its manifest, all-target sources, include-directory contents,
+supported external-filelist inputs and optional raw lockfile. Child package
+contents are checked separately using the current root's lock. Include scans
+stop at nested manifests; explicit cross-package source references fail.
+Managed paths must stay within their package, without internal symlinks.
+See [revision](./commands.md#revision----calculate-standalone-package-content-identity)
+for filelist support and identity boundaries.

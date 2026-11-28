@@ -42,8 +42,8 @@ The command is read-only and does not resolve, download, or verify dependencies.
 It requires neither Git nor an existing lockfile and ignores `Bender.local` and
 workspace link maintenance. Dependency source changes alone do not change the root
 revision; changing the root lockfile does. This is a content identity, not a build
-hash or a dependency-verification result. Automatic Path locking, `verify` and
-`revision --verify` are planned for subsequent phases and are not implemented yet.
+hash or a dependency-verification result. Use `revision --verify` to require
+strict dependency verification before emitting the same root identity.
 
 Managed declarations must be relative to the package root. Escaping paths,
 explicit references into nested packages, symlinks within managed paths, special
@@ -57,6 +57,38 @@ Keep source files stable during calculation and subsequent builds. The command
 detects common concurrent modifications but does not create an atomic filesystem
 snapshot. The built-in command takes precedence over any `revision` plugin.
 
+
+## `verify` --- Check existing dependency locks without changing files
+
+```sh
+bender verify
+bender verify --strict
+bender revision --verify
+```
+
+All three commands require an existing lockfile and dependency checkouts. They do
+not update, download, checkout, create a lockfile, or maintain package links.
+Verification uses the current root's lockfile, not each child's dependency locks.
+
+Normal verification compares locked Path contents and Git checkout revisions.
+Unlocked Path dependencies and temporary source overrides warn and remain usable.
+Strict verification rejects both, and also rejects uncommitted Git changes to
+managed files, including explicitly managed ignored/generated files.
+Errors and warnings go to stderr. Verified revision prints only the root identity
+on success, and no normal output on failure.
+
+| Command | Content validation scope |
+| --- | --- |
+| checkout, sources, script, pickle, ordinary fusesoc | Entire dependency graph, regardless of target filters |
+| path | All requested packages, before printing any path |
+| verify / revision --verify | Entire graph; explicit read-only policy |
+| fusesoc --single | Root only |
+| packages, parents, config, audit, vendor, plugins | No implicit content-verification guarantee |
+
+A mismatch blocks scripts and generated files before normal output or truncation.
+It never triggers automatic acceptance. Ordinary consumers warn for Unlocked
+dependencies; `--strict` rejects them. Generate missing RTL before locking or
+verifying its package.
 
 ## `path` --- Get the path of a checked-out package
 
@@ -310,3 +342,31 @@ Supported shells:
 - `fish`
 - `powershell`
 - `zsh`
+
+
+## Content-locking workflows
+
+`update` accepts current content only in its existing authorized package scope.
+Full update locks all Path dependencies; selective/recursive updates use the
+existing dependency selection rules. `--new-only` preserves existing revisions
+and validates them. A mismatch outside the update scope fails before writing.
+Existing unlocked dependencies outside the scope remain unlocked with a warning.
+`--no-checkout` skips final checkout, not prerequisite content preparation.
+
+`clone` explicitly enters development mode: its target and relocated Path
+subdependencies use `revision: null`. Ordinary consumption warns and permits
+iteration. An authorized update relocks them; subsequent edits then fail validation.
+
+`snapshot` retains its Git workflow. It reconnects the selected Git revision and
+locks affected Path subdependencies from the target checkout, rejecting dirty
+managed target contents rather than recording them as committed content.
+Unrelated dependencies and child lockfiles remain untouched.
+
+Update, Snapshot and Clone use the same atomic lockfile writer. Preflight failures
+preserve the old lock and do not commit new local version-selection state.
+After lockfile replacement succeeds, a later checkout failure retains the new
+lockfile and returns an error. This is not a cross-file/worktree transaction.
+`frozen: true` rejects these version-selection operations.
+
+The built-in `revision` and `verify` commands take precedence over same-named
+plugins. Rename such plugins when upgrading; other plugin dispatch is unchanged.

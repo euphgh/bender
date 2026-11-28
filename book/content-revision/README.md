@@ -8,7 +8,7 @@
 | 功能名称 | Path Dependency Content Locking |
 | 规范版本 | v1.1 |
 | Revision 格式 | `sha256-v1:<64 lowercase hex>` |
-| 文档状态 | P1 Q1 修订已实现并通过 Linux 回归；平台/MSRV 待 CI；P2–P4 planned |
+| 文档状态 | P1–P3 已实现；P4 Linux/MSRV/兼容/性能验证完成，Windows/macOS 待 CI |
 | 目标代码 | Bender `0.32.1`，Rust edition 2024，MSRV 1.89.0 |
 | 开发目标 | 优先满足内部工程的锁定、完整性校验与产物追踪；保留上游贡献能力 |
 
@@ -45,7 +45,7 @@
 - Q1 已确认（修订）：`external_flists` 的 `.f` 原始字节及 Bender 现有解析机制识别的包内 Source/Include 内容均纳入 Hash，所有 Target 一致处理；不新增 EDA Filelist Parser，普通构建行为不变。见 [§2.3](./02-specification.md#23-source-files)。当前仍为内部开发、协议尚未正式冻结，继续使用 `sha256-v1:`；旧 P1 结果须按修订规则重新计算和验证。
 - 不存在旧 `sha256:` 存量，本功能直接采用 `sha256-v1:`。
 - Q2–Q5 已确认：Snapshot 保留原 Git 工作流（[§3.8](./03-lockfile.md#38-snapshot-行为)）；选择性 Update 复用 `keep_locked`（[§4.3](./04-cli.md#43-bender-update)）；Lockfile 提交后 Checkout 失败不回滚（[§3.10](./03-lockfile.md#310-写入安全)）；Root Revision 反映自身 Lockfile（[§4.8](./04-cli.md#48-bender-revision)）。
-- P1 验证与范围见 [10-p1-validation](./10-p1-validation.md)。
+- P1 历史验证见 [10-p1-validation](./10-p1-validation.md)；当前交付与验证见 [11-integration-validation](./11-integration-validation.md)。
 
 - Q8 已确认：按命令职责决定校验范围；Clone 保留现有开发工作流并显式写入 Unlocked（`null`），不新增开发态字段；Update/Snapshot 恢复锁定。见 [§3.15](./03-lockfile.md#315-clone-开发态) 和 [§4.11](./04-cli.md#411-哪些命令执行校验)。
 
@@ -62,6 +62,8 @@
 | [07-verification](./07-verification.md) | 基础测试、v1.1 新增测试及 Q2–Q5 补充用例、Golden Vector、门禁 | 测试、CI |
 | [08-risks](./08-risks.md) | 开放问题、风险、决策记录 | 评审、决策 |
 | [09-appendix](./09-appendix.md) | Rust/Python 参考实现、字节布局示例 | 实现 |
+| [10-p1-validation](./10-p1-validation.md) | P1 初版与 Q1 修订的历史验证 | 实现、测试 |
+| [11-integration-validation](./11-integration-validation.md) | 当前实现、提交、测试、兼容与性能证据 | 验收、发布 |
 
 ## 阅读路径
 

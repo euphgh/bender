@@ -1,6 +1,6 @@
 # Lockfile (`Bender.lock`)
 
-The lockfile, named `Bender.lock`, is a machine-generated file that records the exact version and Git revision (commit hash) of every dependency in your project's tree.
+The lockfile, named `Bender.lock`, is a machine-generated file that records the exact Git revisions and Path content revisions of dependencies in your project's tree.
 
 ## Why a Lockfile?
 
@@ -33,7 +33,7 @@ packages:
       - tech_cells_generic
 ```
 
-- **revision:** The full 40-character Git commit hash.
+- **revision:** A Git commit identifier for Git sources; `sha256-v1:<64 lowercase hex>` for content-locked Path sources; `null` for unlocked Path sources.
 - **version:** The SemVer version that was resolved.
 - **source:** Where to download the package from.
 - **dependencies:** A list of other packages that this specific package depends on, ensuring the entire tree is captured.
@@ -58,3 +58,42 @@ frozen: true # Prevents 'bender update' from running
 `frozen` is a top-level manifest field, not a member of the `package` block.
 
 When `frozen: true` is set, `bender update` will fail, ensuring that your `Bender.lock` remains unchanged until you explicitly unfreeze the manifest. This is mostly recommended for late-stage tape-outs.
+
+
+## Path content locks and migration
+
+```yaml
+packages:
+  router:
+    revision: sha256-v1:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    version: null
+    source:
+      Path: ip/router
+    dependencies: []
+```
+
+The digest above illustrates the format only. Bender calculates the actual value.
+The Source type determines how to interpret Revision; a content digest is never a
+Git checkout identifier. Unsupported `sha256:` drafts and malformed values are
+rejected rather than silently replaced.
+
+The root lockfile records the dependency revisions this root accepts. A child's
+own lockfile participates as raw content in that child's identity, but its entries
+do not override the root's graph. Update never rewrites child lockfiles.
+
+Legacy and Clone `null` entries remain readable. Ordinary consumers warn, strict
+verification rejects them, and an authorized Update calculates their revisions.
+Reading a lockfile never implicitly migrates those entries. Calculation failures
+never become `null`.
+
+All version-selection commands share deterministic, atomic replacement. Identical
+bytes are not rewritten. Preflight/replacement failure preserves the old lock;
+failure in checkout after replacement retains the new lock. Root content identity
+reflects its own lockfile bytes, even when later dependency verification fails.
+
+Use a content-revision-capable Bender throughout the toolchain. Testing against
+the immediately preceding repository version showed that it can read new locks
+but does not verify Path content, and its Update resets Path revisions to `null`.
+YAML compatibility therefore does not preserve integrity guarantees. CI should
+use `bender revision --verify` with the new binary. No additional lockfile version
+field or automatic old-tool gate is introduced in this release.
