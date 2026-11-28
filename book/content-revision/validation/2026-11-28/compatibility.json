@@ -1,0 +1,38 @@
+{
+  "old_reads_new_lock": true,
+  "old_checkout_checks_content": false,
+  "old_update_resets_content_revision_to_null": true,
+  "new_legacy_warning_strict_rejection_and_relock": true,
+  "pure_git_stdout_unchanged_and_no_content_hash": true,
+  "pure_git_timings": [
+    {
+      "command": [
+        "update"
+      ],
+      "baseline_seconds": 0.01035,
+      "new_seconds": 0.01003
+    },
+    {
+      "command": [
+        "checkout"
+      ],
+      "baseline_seconds": 0.00461,
+      "new_seconds": 0.00432
+    },
+    {
+      "command": [
+        "sources"
+      ],
+      "baseline_seconds": 0.00489,
+      "new_seconds": 0.00488
+    },
+    {
+      "command": [
+        "script",
+        "flist"
+      ],
+      "baseline_seconds": 0.00483,
+      "new_seconds": 0.00472
+    }
+  ]
+}
