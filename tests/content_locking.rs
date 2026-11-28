@@ -432,3 +432,134 @@ fn strict_git_verification_checks_managed_dirt_but_not_unmanaged_notes() {
     success(root.path(), &["verify"]);
     assert!(!run(root.path(), &["verify", "--strict"]).status.success());
 }
+
+#[test]
+fn consumers_reject_mismatch_before_output_and_path_checks_only_selected_packages() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    put(root.path(), "b/rtl.sv", "modified");
+    for args in [
+        vec!["checkout"],
+        vec!["sources"],
+        vec!["script", "flist"],
+        vec!["fusesoc"],
+        vec!["path", "a", "b"],
+    ] {
+        let output = run(root.path(), &args);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("RevisionMismatch"),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    success(root.path(), &["path", "a"]);
+    success(root.path(), &["packages"]);
+    success(root.path(), &["config"]);
+    success(root.path(), &["audit"]);
+}
+
+#[test]
+fn cloned_development_consumption_warns_until_explicit_relocking() {
+    let root = git_fixture();
+    success(root.path(), &["update"]);
+    success(root.path(), &["clone", "parent"]);
+    put(
+        root.path(),
+        "working_dir/parent/child/rtl.sv",
+        "development",
+    );
+    let before = fs::read(root.path().join("Bender.lock")).unwrap();
+    let output = success(root.path(), &["sources"]);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("UNLOCKED_PATH"));
+    assert_eq!(before, fs::read(root.path().join("Bender.lock")).unwrap());
+    assert!(!run(root.path(), &["verify", "--strict"]).status.success());
+    success(root.path(), &["update"]);
+    put(root.path(), "working_dir/parent/child/rtl.sv", "next edit");
+    assert!(!run(root.path(), &["sources"]).status.success());
+}
+
+#[test]
+fn consumption_is_target_independent_and_does_not_create_links_or_core_files() {
+    let root = fixture();
+    put(
+        root.path(),
+        "Bender.yml",
+        "package: { name: root }\ndependencies:\n  a: { path: a }\n  b: { path: b, target: simulation }\nworkspace:\n  package_links: { links/b: b }\n",
+    );
+    success(root.path(), &["update"]);
+    let link = root.path().join("links/b");
+    if link.is_symlink() {
+        fs::remove_file(&link).unwrap();
+    }
+    put(root.path(), "b/rtl.sv", "mismatch");
+    put(root.path(), "root.core", "existing core");
+    let output = run(root.path(), &["script", "flist", "-t", "synthesis"]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(!link.exists());
+    assert!(!run(root.path(), &["fusesoc"]).status.success());
+    assert_eq!(
+        fs::read(root.path().join("root.core")).unwrap(),
+        b"existing core"
+    );
+    assert!(!root.path().join("a/a.core").exists());
+    success(root.path(), &["path", "a"]);
+    assert!(!link.exists());
+}
+#[cfg(feature = "slang")]
+#[test]
+fn pickle_preserves_existing_output_on_mismatch() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    put(root.path(), "a/rtl.sv", "mismatch");
+    let output_path = root.path().join("existing.sv");
+    fs::write(&output_path, "preserve").unwrap();
+    let output = run(
+        root.path(),
+        &["pickle", "-o", output_path.to_str().unwrap()],
+    );
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("RevisionMismatch"));
+    assert_eq!(fs::read(output_path).unwrap(), b"preserve");
+}
+#[test]
+fn root_only_fusesoc_does_not_require_a_dependency_lock() {
+    let root = fixture();
+    put(
+        root.path(),
+        "Bender.yml",
+        "package: { name: root }\nsources: [rtl.sv]\ndependencies: { missing: { path: unavailable } }\n",
+    );
+    put(root.path(), "rtl.sv", "module top; endmodule");
+    success(root.path(), &["fusesoc", "--single"]);
+    assert!(!root.path().join("Bender.lock").exists());
+    assert!(!root.path().join(".bender").exists());
+}
+#[test]
+fn local_override_consumption_uses_effective_path_without_rewriting_lock() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    put(
+        root.path(),
+        "override/Bender.yml",
+        "package: { name: a }\nsources: [override.sv]\n",
+    );
+    put(
+        root.path(),
+        "override/override.sv",
+        "module override_a; endmodule",
+    );
+    put(
+        root.path(),
+        "Bender.local",
+        "overrides: { a: { path: override } }\n",
+    );
+    let before = fs::read(root.path().join("Bender.lock")).unwrap();
+    let output = success(root.path(), &["path", "a"]);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("override"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("SOURCE_MISMATCH"));
+    assert_eq!(before, fs::read(root.path().join("Bender.lock")).unwrap());
+}

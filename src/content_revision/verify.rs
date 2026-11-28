@@ -271,6 +271,29 @@ pub fn verify(
     Ok(())
 }
 
+/// Retain ordinary dependency preparation for Git-owned Path packages, limited
+/// to the requested scope. This function is never called by explicit Verify.
+pub fn prepare_consumption(sess: &Session, effective: &Locked, scope: &Scope<'_>) -> Result<()> {
+    let selected = |name: &str| match scope {
+        Scope::All => true,
+        Scope::Selected(names) => names.iter().any(|n| n.eq_ignore_ascii_case(name)),
+    };
+    let runtime = tokio::runtime::Runtime::new().into_diagnostic()?;
+    let io = crate::sess::SessionIo::new(sess);
+    for (name, package) in &effective.packages {
+        if let LockedSource::Git(url) = &package.source {
+            let base = sess.get_depsource_path(name, &DependencySource::Git(url.clone()));
+            if effective.packages.iter().any(|(name, p)| {
+                selected(name)
+                    && matches!(&p.source, LockedSource::Path(path) if path.starts_with(&base))
+            }) {
+                runtime.block_on(io.checkout(sess.dependency_with_name(name)?, false, &[]))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

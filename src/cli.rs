@@ -245,6 +245,10 @@ pub fn main() -> Result<()> {
         return cmd::clean::run(&sess, args.all, &root_dir);
     }
 
+    if let Commands::Fusesoc(args @ FusesocArgs { single: true, .. }) = &cli.command {
+        return cmd::fusesoc::run_single(&sess, args);
+    }
+
     // Read the existing lockfile.
     let lock_path = root_dir.join("Bender.lock");
     let locked_existing = if lock_path.exists() {
@@ -273,9 +277,6 @@ pub fn main() -> Result<()> {
 
     // Resolve the dependencies if the lockfile does not exist or is outdated.
     let (locked_list, update_list) = match &cli.command {
-        Commands::Fusesoc(args @ FusesocArgs { single: true, .. }) => {
-            return cmd::fusesoc::run_single(&sess, args);
-        }
         Commands::Update(args) => cmd::update::run(args, &sess, locked_existing.as_ref())?,
         _ if locked_existing.is_none() => {
             cmd::update::run_plain(false, &sess, locked_existing.as_ref(), IndexSet::new())?
@@ -286,12 +287,48 @@ pub fn main() -> Result<()> {
         }
     };
 
-    sess.load_locked(&locked_list)?;
+    // Verification policy belongs to command entry points, never to shared
+    // checkout/source helpers also used by authorized write operations.
+    use crate::content_revision::verify::{self, Mode, RevisionCache, Scope};
+    let consumer_scope = match &cli.command {
+        Commands::Checkout(_)
+        | Commands::Sources(_)
+        | Commands::Script(_)
+        | Commands::Fusesoc(_) => Some(Scope::All),
+        Commands::Path(args) => Some(Scope::Selected(&args.name)),
+        #[cfg(feature = "slang")]
+        Commands::Pickle(_) => Some(Scope::All),
+        _ => None,
+    };
+    if let Some(scope) = consumer_scope {
+        let effective = verify::effective_lock(&sess, &locked_list)?;
+        sess.load_locked(&effective)?;
+        verify::prepare_consumption(&sess, &effective, &scope)?;
+        verify::verify(
+            &sess,
+            &locked_list,
+            &effective,
+            scope,
+            Mode::Normal,
+            false,
+            &mut RevisionCache::default(),
+        )?;
+    } else {
+        sess.load_locked(&locked_list)?;
+    }
 
     // Ensure the locally linked packages are up-to-date.
     {
         let io = SessionIo::new(&sess);
         for (path, pkg_name) in &sess.manifest.workspace.package_links {
+            if let Commands::Path(args) = &cli.command
+                && !args
+                    .name
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(pkg_name))
+            {
+                continue;
+            }
             log::debug!("maintaining link to {} at {:?}", pkg_name, path);
 
             // Determine the checkout path for this package.
