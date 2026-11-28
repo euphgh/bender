@@ -37,9 +37,9 @@ jobs:
         with:
           shared-key: cargo-${{ matrix.os }}-${{ matrix.rust }}
       - name: Build
-        run: cargo build
+        run: cargo build --locked
       - name: Cargo Test
-        run: cargo test --workspace
+        run: cargo test --locked --workspace
       - name: Content revision reference vectors
         shell: bash
         run: |

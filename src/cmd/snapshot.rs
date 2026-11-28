@@ -188,11 +188,24 @@ pub fn run(sess: &Session, args: &SnapshotArgs) -> Result<()> {
     }
 
     crate::content_revision::lock::prepare_path_owners(sess, &locked)?;
+    let mut revision_cache = crate::content_revision::verify::RevisionCache::default();
     for name in path_subdeps.keys() {
         let LockedSource::Path(path) = &locked.packages[name].source else {
             unreachable!()
         };
-        let revision = crate::content_revision::calculate_content_revision(&sess.root.join(path))?;
+        let (_, _, target_revision) = snapshot_list
+            .iter()
+            .find(|(name, url, _)| {
+                path.starts_with(sess.get_depsource_path(name, &DependencySource::Git(url.clone())))
+            })
+            .ok_or_else(|| crate::err!("Missing target Git owner for Path dependency {name}"))?;
+        crate::content_revision::verify::check_committed_content(
+            sess,
+            path,
+            target_revision,
+            &mut revision_cache,
+        )?;
+        let revision = revision_cache.calculate(path)?.revision;
         locked.packages.get_mut(name).unwrap().revision = Some(revision.to_string());
     }
     crate::lockfile::write_lockfile(&locked, &sess.root.join("Bender.lock"), sess.root)?;

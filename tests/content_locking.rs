@@ -491,7 +491,10 @@ fn consumption_is_target_independent_and_does_not_create_links_or_core_files() {
     success(root.path(), &["update"]);
     let link = root.path().join("links/b");
     if link.is_symlink() {
+        #[cfg(unix)]
         fs::remove_file(&link).unwrap();
+        #[cfg(windows)]
+        fs::remove_dir(&link).unwrap();
     }
     put(root.path(), "b/rtl.sv", "mismatch");
     put(root.path(), "root.core", "existing core");
@@ -562,4 +565,246 @@ fn local_override_consumption_uses_effective_path_without_rewriting_lock() {
     assert!(String::from_utf8_lossy(&output.stdout).contains("override"));
     assert!(String::from_utf8_lossy(&output.stderr).contains("SOURCE_MISMATCH"));
     assert_eq!(before, fs::read(root.path().join("Bender.lock")).unwrap());
+}
+
+#[test]
+fn lock_commit_survives_later_checkout_failure_and_changes_root_identity() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    let before_lock = fs::read(root.path().join("Bender.lock")).unwrap();
+    let before_revision = success(root.path(), &["revision"]).stdout;
+    put(
+        root.path(),
+        "origin/Bender.yml",
+        "package: { name: broken }\nsources: { files: [], external_flists: [not-generated.f] }\n",
+    );
+    git(&root.path().join("origin"), &["init", "-q"]);
+    git(&root.path().join("origin"), &["add", "."]);
+    git(
+        &root.path().join("origin"),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "unbuilt",
+        ],
+    );
+    put(
+        root.path(),
+        "Bender.yml",
+        &format!(
+            "package: {{ name: root }}\ndependencies: {{ broken: {{ git: '{}', rev: HEAD }} }}\n",
+            root.path().join("origin").display()
+        ),
+    );
+    let output = run(root.path(), &["update"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("external flist"));
+    let after = lock(root.path());
+    assert!(after.packages.contains_key("broken"));
+    assert_ne!(
+        before_lock,
+        fs::read(root.path().join("Bender.lock")).unwrap()
+    );
+    assert_ne!(before_revision, success(root.path(), &["revision"]).stdout);
+    assert!(!run(root.path(), &["revision", "--verify"]).status.success());
+}
+#[test]
+fn verification_rejects_cycles_and_invalid_formats_without_mutation() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    let mut locked = lock(root.path());
+    locked
+        .packages
+        .get_mut("a")
+        .unwrap()
+        .dependencies
+        .insert("b".into());
+    locked
+        .packages
+        .get_mut("b")
+        .unwrap()
+        .dependencies
+        .insert("a".into());
+    let cycle = serde_yaml_ng::to_string(&locked).unwrap();
+    fs::write(root.path().join("Bender.lock"), &cycle).unwrap();
+    let output = run(root.path(), &["verify"]);
+    assert!(!output.status.success());
+    // A cycle must be rejected without invoking dependency preparation.
+    assert_eq!(
+        cycle,
+        fs::read_to_string(root.path().join("Bender.lock")).unwrap()
+    );
+}
+#[test]
+fn full_graph_consumption_hashes_each_path_package_once() {
+    let root = fixture();
+    success(root.path(), &["update"]);
+    let output = success(root.path(), &["-vv", "script", "flist"]);
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        diagnostic.matches("content revision hash:").count(),
+        2,
+        "{diagnostic}"
+    );
+}
+#[cfg(unix)]
+#[test]
+fn builtins_win_over_plugins_and_unknown_commands_keep_plugin_dispatch() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = fixture();
+    put(
+        root.path(),
+        "Bender.yml",
+        "package: { name: root }\nplugins: { revision: plugin.sh, verify: plugin.sh, hello: plugin.sh }\n",
+    );
+    put(
+        root.path(),
+        "plugin.sh",
+        "#!/bin/sh\nprintf plugin-result\\n\n",
+    );
+    fs::set_permissions(
+        root.path().join("plugin.sh"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let revision = success(root.path(), &["revision"]);
+    assert!(revision.stdout.starts_with(b"sha256-v1:"));
+    success(root.path(), &["update"]);
+    assert!(success(root.path(), &["verify"]).stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&success(root.path(), &["hello"]).stdout).contains("plugin-result")
+    );
+}
+
+#[test]
+fn snapshot_does_not_lock_dirty_target_checkout_as_committed_content() {
+    let root = git_fixture();
+    success(root.path(), &["update"]);
+    let initial = lock(root.path());
+    let bender::config::LockedSource::Path(target_child) = &initial.packages["child"].source else {
+        panic!()
+    };
+    success(root.path(), &["clone", "parent"]);
+    put(target_child, "rtl.sv", "dirty cached target");
+    let before = fs::read(root.path().join("Bender.lock")).unwrap();
+    let before_local = fs::read(root.path().join("Bender.local")).unwrap();
+    let out = run(root.path(), &["snapshot"]);
+    // Either prepare clean target content, or reject before persisting selection.
+    if out.status.success() {
+        assert_eq!(
+            lock(root.path()).packages["child"].revision,
+            initial.packages["child"].revision
+        );
+    } else {
+        assert_eq!(before, fs::read(root.path().join("Bender.lock")).unwrap());
+        assert_eq!(
+            before_local,
+            fs::read(root.path().join("Bender.local")).unwrap()
+        );
+    }
+}
+
+#[test]
+fn strict_verify_rejects_ignored_but_explicitly_managed_generated_content() {
+    let root = git_fixture();
+    put(root.path(), "origin/.gitignore", "generated.sv\n");
+    put(
+        root.path(),
+        "origin/Bender.yml",
+        "package: { name: parent }\nsources: [rtl.sv, generated.sv]\ndependencies: { child: { path: child } }\n",
+    );
+    git(&root.path().join("origin"), &["add", "."]);
+    git(
+        &root.path().join("origin"),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "generated input",
+        ],
+    );
+    success(root.path(), &["update"]);
+    let path = success(root.path(), &["path", "parent"]);
+    let path = std::path::PathBuf::from(String::from_utf8(path.stdout).unwrap().trim());
+    put(&path, "generated.sv", "uncommitted generated RTL");
+    assert!(!run(root.path(), &["verify", "--strict"]).status.success());
+}
+
+#[test]
+fn nested_clone_and_new_commit_snapshot_restore_all_path_revisions() {
+    let root = git_fixture();
+    put(
+        root.path(),
+        "origin/child/Bender.yml",
+        "package: { name: child }\nsources: [rtl.sv]\ndependencies: { leaf: { path: leaf } }\n",
+    );
+    put(
+        root.path(),
+        "origin/child/leaf/Bender.yml",
+        "package: { name: leaf }\nsources: [leaf.sv]\n",
+    );
+    put(root.path(), "origin/child/leaf/leaf.sv", "leaf");
+    git(&root.path().join("origin"), &["add", "."]);
+    git(
+        &root.path().join("origin"),
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "nested leaf",
+        ],
+    );
+    success(root.path(), &["update"]);
+    success(root.path(), &["clone", "parent"]);
+    let cloned = lock(root.path());
+    for name in ["parent", "child", "leaf"] {
+        assert!(cloned.packages[name].revision.is_none());
+    }
+    let bender::config::LockedSource::Path(leaf) = &cloned.packages["leaf"].source else {
+        panic!()
+    };
+    assert_eq!(fs::read(leaf.join("leaf.sv")).unwrap(), b"leaf");
+    put(
+        root.path(),
+        "working_dir/parent/child/leaf/leaf.sv",
+        "committed new leaf",
+    );
+    let working = root.path().join("working_dir/parent");
+    git(&working, &["add", "."]);
+    git(
+        &working,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "new leaf",
+        ],
+    );
+    git(
+        &working,
+        &["push", "origin", "HEAD:refs/heads/snapshot-test"],
+    );
+    let revision =
+        bender::content_revision::calculate_content_revision(&working.join("child/leaf"))
+            .unwrap()
+            .to_string();
+    success(root.path(), &["snapshot"]);
+    assert_eq!(
+        lock(root.path()).packages["leaf"].revision.as_deref(),
+        Some(revision.as_str())
+    );
+    success(root.path(), &["verify", "--strict"]);
 }

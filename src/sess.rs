@@ -34,7 +34,7 @@ use tokio::sync::Semaphore;
 use typed_arena::Arena;
 
 use crate::cli::read_manifest;
-use crate::config::{self, Config, Manifest, PartialManifest};
+use crate::config::{self, Config, Manifest, PartialManifest, PrefixPaths};
 use crate::diagnostic::{Diagnostics, Errors, Warnings};
 use crate::git::Git;
 use crate::lock::FsLock;
@@ -1529,7 +1529,9 @@ impl<'io, 'sess: 'io, 'ctx: 'sess> SessionIo<'sess, 'ctx> {
                         .into_diagnostic()
                         .wrap_err_with(|| format!("Syntax error in manifest {:?}.", path))?;
 
-                    match partial.validate_ignore_sources() {
+                    // The temporary manifest came from this Git-owned Path
+                    // package, not from the process working directory.
+                    match partial.prefix_paths(path)?.validate_ignore_sources() {
                         Ok(m) => {
                             if dep.name != m.package.name {
                                 Warnings::DepPkgNameNotMatching(

@@ -248,17 +248,12 @@ pub fn verify(
                     path.display()
                 );
                 if strict {
-                    let managed = cache.calculate(&path)?;
-                    // Query in bounded batches to avoid OS argument limits.
-                    for batch in managed.files.chunks(128) {
-                        let mut args =
-                            vec!["status", "--porcelain", "-z", "--untracked-files=all", "--"];
-                        args.extend(batch.iter().map(|file| file.relative_path.as_str()));
-                        ensure!(
-                            git_output(sess, &path, &args)?.is_empty(),
-                            "DirtyGitDependency: package {name} has uncommitted managed content"
-                        );
-                    }
+                    check_committed_content(
+                        sess,
+                        &path,
+                        expected.revision.as_deref().unwrap(),
+                        cache,
+                    )?;
                 }
             }
             _ => {}
@@ -278,18 +273,60 @@ pub fn prepare_consumption(sess: &Session, effective: &Locked, scope: &Scope<'_>
         Scope::All => true,
         Scope::Selected(names) => names.iter().any(|n| n.eq_ignore_ascii_case(name)),
     };
-    let runtime = tokio::runtime::Runtime::new().into_diagnostic()?;
-    let io = crate::sess::SessionIo::new(sess);
-    for (name, package) in &effective.packages {
-        if let LockedSource::Git(url) = &package.source {
-            let base = sess.get_depsource_path(name, &DependencySource::Git(url.clone()));
-            if effective.packages.iter().any(|(name, p)| {
-                selected(name)
-                    && matches!(&p.source, LockedSource::Path(path) if path.starts_with(&base))
-            }) {
-                runtime.block_on(io.checkout(sess.dependency_with_name(name)?, false, &[]))?;
-            }
+    let owners: Vec<_> =
+        effective
+            .packages
+            .iter()
+            .filter_map(|(name, package)| {
+                let LockedSource::Git(url) = &package.source else {
+                    return None;
+                };
+                let base = sess.get_depsource_path(name, &DependencySource::Git(url.clone()));
+                effective.packages.iter().any(|(name,p)| selected(name) &&
+            matches!(&p.source, LockedSource::Path(path) if path.starts_with(&base)))
+            .then_some(name)
+            })
+            .collect();
+    if !owners.is_empty() {
+        let runtime = tokio::runtime::Runtime::new().into_diagnostic()?;
+        let io = crate::sess::SessionIo::new(sess);
+        for name in owners {
+            runtime.block_on(io.checkout(sess.dependency_with_name(name)?, false, &[]))?;
         }
+    }
+    Ok(())
+}
+
+/// Require the managed content of a Git tree (or its Path subpackage) to
+/// correspond to the selected commit, including ignored generated inputs.
+pub(crate) fn check_committed_content(
+    sess: &Session,
+    path: &Path,
+    revision: &str,
+    cache: &mut RevisionCache,
+) -> Result<()> {
+    let head = git_output(sess, path, &["rev-parse", "HEAD"])?;
+    ensure!(
+        String::from_utf8_lossy(&head).trim() == revision,
+        "GitRevisionMismatch: target {} does not contain {revision}",
+        path.display()
+    );
+    let managed = cache.calculate(path)?;
+    for batch in managed.files.chunks(128) {
+        let mut args = vec![
+            "status",
+            "--porcelain",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--",
+        ];
+        args.extend(batch.iter().map(|file| file.relative_path.as_str()));
+        ensure!(
+            git_output(sess, path, &args)?.is_empty(),
+            "DirtyGitDependency: uncommitted managed content at {}",
+            path.display()
+        );
     }
     Ok(())
 }

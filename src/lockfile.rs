@@ -73,6 +73,10 @@ pub fn write_lockfile(locked: &Locked, path: &Path, root_dir: &Path) -> Result<(
     };
 
     let bytes = serde_yaml_ng::to_string(&adapted_locked).into_diagnostic()?;
+    // An identical result is a read-only no-op; no writer lock is needed.
+    if std::fs::read(path).is_ok_and(|existing| existing == bytes.as_bytes()) {
+        return Ok(());
+    }
     let runtime = tokio::runtime::Runtime::new().into_diagnostic()?;
     let _guard = runtime.block_on(
         crate::lock::FsLock::new(root_dir.join(".bender/locks/content-lockfile.lock"))

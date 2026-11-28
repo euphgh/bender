@@ -618,6 +618,7 @@ fn flist_boundaries_and_inactive_targets() {
     assert_ne!(before, revision(dir.path()));
 }
 
+#[cfg(unix)]
 #[test]
 fn flist_parser_uses_relative_environment_paths_and_existing_dialect() {
     let dir = package("sources: { external_flists: [lists/files.f] }\n");

@@ -148,17 +148,25 @@ pub fn prepare_path_owners(sess: &crate::sess::Session, locked: &Locked) -> Resu
     use miette::IntoDiagnostic;
     validate_graph(locked)?;
     sess.load_locked(locked)?;
-    let runtime = tokio::runtime::Runtime::new().into_diagnostic()?;
-    let io = SessionIo::new(sess);
-    for (name, package) in &locked.packages {
-        if let LockedSource::Git(url) = &package.source {
-            let base = sess.get_depsource_path(name, &DependencySource::Git(url.clone()));
-            if locked.packages.values().any(|p| {
-                matches!(&p.source,
-                LockedSource::Path(path) if path.starts_with(&base))
-            }) {
-                runtime.block_on(io.checkout(sess.dependency_with_name(name)?, false, &[]))?;
-            }
+    let owners: Vec<_> =
+        locked
+            .packages
+            .iter()
+            .filter_map(|(name, package)| {
+                let LockedSource::Git(url) = &package.source else {
+                    return None;
+                };
+                let base = sess.get_depsource_path(name, &DependencySource::Git(url.clone()));
+                locked.packages.values().any(|p|
+            matches!(&p.source, LockedSource::Path(path) if path.starts_with(&base)))
+            .then_some(name)
+            })
+            .collect();
+    if !owners.is_empty() {
+        let runtime = tokio::runtime::Runtime::new().into_diagnostic()?;
+        let io = SessionIo::new(sess);
+        for name in owners {
+            runtime.block_on(io.checkout(sess.dependency_with_name(name)?, false, &[]))?;
         }
     }
     Ok(())
