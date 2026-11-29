@@ -1,0 +1,64 @@
+{
+  "binary_sha256": "b4b769597f18017191483e83d31eb8df111debee57190bd5adf55436c5adca75",
+  "workspace": "/tmp/bender-doc-example-1da4jsal",
+  "results": [
+    {
+      "block": 0,
+      "command": "mkdir -p ip/router\ncat > Bender.yml <<'EOF'\npackage:\n  name: chip\ndependencies:\n  router: { path: ip/router }\nsources:\n  - chip.sv\nEOF\ncat > ip/router/Bender.yml <<'EOF'\npackage:\n  name: router\nsources:\n  - router.sv\nEOF\nprintf 'module chip; endmodule\\n' > chip.sv\nprintf 'module router; endmodule\\n' > ip/router/router.sv\n",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "block": 1,
+      "command": "bender update\nbender revision\nbender -d ip/router revision --files\n",
+      "exit": 0,
+      "stdout": "sha256-v1:7e9351914b0cf0b166ded46b6b392da1073c47d0541df794300bc08595f15d9d\nBender.yml\nrouter.sv\n",
+      "stderr": "      Updating router:      -> sha256-v1:0b2e046b9d573d0336759bab6a21a5338ac2dfb64ff3c4b14bb92f5848d97c93\n\n          Info Checked out 1 dependencies in 0ms\n"
+    },
+    {
+      "block": 2,
+      "command": "printf '// intended change\\n' >> ip/router/router.sv\n",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "block": 3,
+      "command": "bender script verilator\n",
+      "exit": 1,
+      "stdout": "",
+      "stderr": "error: RevisionMismatch [CONTENT_REVISION_MISMATCH]:\nPackage: router\nPath: /tmp/bender-doc-example-1da4jsal/ip/router\nExpected: sha256-v1:0b2e046b9d573d0336759bab6a21a5338ac2dfb64ff3c4b14bb92f5848d97c93\nActual: sha256-v1:78cd99dc0d286e521ba68377d9ec2f947b70a0b0f81ea2bbc72536175f447951\nLockfile: /tmp/bender-doc-example-1da4jsal/Bender.lock\nRun 'bender update' in the authorized scope to accept current content.\n"
+    },
+    {
+      "block": 4,
+      "command": "bender update router\nbender checkout\n",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "      Updating router:  sha256-v1:0b2e046b9d573d0336759bab6a21a5338ac2dfb64ff3c4b14bb92f5848d97c93  -> sha256-v1:78cd99dc0d286e521ba68377d9ec2f947b70a0b0f81ea2bbc72536175f447951\n\n          Info Checked out 1 dependencies in 0ms\n          Info Checked out 1 dependencies in 0ms\n"
+    },
+    {
+      "block": 5,
+      "command": "bender verify --strict\nbender revision --verify\n",
+      "exit": 0,
+      "stdout": "sha256-v1:8affa1e3bce2af4bf60feec4812e26dc7488fef5ab68d2757f5a1ef8ff9eeae6\n",
+      "stderr": ""
+    },
+    {
+      "block": 6,
+      "command": "RTL_REVISION=$(bender revision --verify) || exit 1\nprintf '%s\\n' \"$RTL_REVISION\" > rtl-revision.txt\n",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "block": 7,
+      "command": "tmp=$(mktemp ./rtl-revision.txt.XXXXXX) || exit 1\nif bender revision --verify > \"$tmp\"; then\n    mv -- \"$tmp\" rtl-revision.txt\nelse\n    rm -f -- \"$tmp\"\n    exit 1\nfi\n",
+      "exit": 0,
+      "stdout": "",
+      "stderr": ""
+    }
+  ],
+  "verified_equals_plain": true,
+  "unchanged_root_on_dependency_edit": true
+}

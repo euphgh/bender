@@ -1,5 +1,14 @@
 # Bender Content Revision 开发文档（v1.1）
 
+本目录面向实现、测试和评审人员，保存规范、历史决策及验证证据。日常使用请阅读英文用户手册：
+
+- [Content Revision](../../../book/src/content_revision.md)：身份、输入覆盖及边界；
+- [Content Locking](../../../book/src/workflow/content_locking.md)：可执行的 Path 锁定、迁移与产物记录流程；
+- [Command Reference](../../../book/src/commands.md) 与 [CI](../../../book/src/workflow/ci.md)。
+
+D1–D3 文档整合已完成，实际提交、DOC-01～DOC-09 验收与剩余门禁见
+[13-documentation-validation](./13-documentation-validation.md)。12 保留原始任务书，其“待实施”是创建时状态，不覆盖本记录。
+
 > 本目录是 **Path Dependency Content Locking** 的唯一开发依据。
 > 已合并原需求文档与 v1.1 修订说明，不再区分 v1.0/v1.1 两份文档。
 
@@ -64,7 +73,8 @@
 | [09-appendix](./09-appendix.md) | Rust/Python 参考实现、字节布局示例 | 实现 |
 | [10-p1-validation](./10-p1-validation.md) | P1 初版与 Q1 修订的历史验证 | 实现、测试 |
 | [11-integration-validation](./11-integration-validation.md) | 当前实现、提交、测试、兼容与性能证据 | 验收、发布 |
-| [12-documentation-plan](./12-documentation-plan.md) | D1–D3 用户手册整合、开发文档迁移与验收计划（待实施） | 文档开发、评审 |
+| [12-documentation-plan](./12-documentation-plan.md) | D1–D3 原始任务书，执行结果见 13 | 文档开发、评审 |
+| [13-documentation-validation](./13-documentation-validation.md) | 文档阶段提交、DOC 验收、实际执行证据与限制 | 验收、维护 |
 
 ## 阅读路径
 

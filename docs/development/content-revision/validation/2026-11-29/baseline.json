@@ -1,0 +1,18 @@
+{
+  "07-verification.md": "ce9f44222eafae46bd20ced76eca1af132ff25c168b29ea77a62fbf0bdb4cc83",
+  "02-specification.md": "d268c796b020ceeff219e5732ea2ca0eff463e736f7e132cc0ca26d0bcb99366",
+  "08-risks.md": "9e8a7babfd142dfebbbb66c56fb1be3486844cff7f337e9eb286bf0272fccf86",
+  "10-p1-validation.md": "2a669d9b55066e49a62a9c1e14235ef756fa1e3e90a1376772fbb24b4fa4de79",
+  "11-integration-validation.md": "54e3520086e9e162ed762e755956705a6cb851464562d25948caf7d2014c6b8b",
+  "README.md": "a91b5daf6dbf7f50cc53176957b997ea61bf6ef10ae1ab21ca599c82f77d3348",
+  "09-appendix.md": "e567cd9a3999d3451e1ddc1ab9384bb349a19edf487926ea8e3b71daacb27485",
+  "03-lockfile.md": "005a877e3db14077c4dba78c14620f42bbf0bba6a44ada9c83d6bda61f4e5566",
+  "04-cli.md": "bc69d08df4786d9948dfdf2fe2d3a6c5b346c030ca6145ec4f1d09b041054e28",
+  "06-plan.md": "69495ac56d80d5208a4051c2386b1ff2437fd6ff22434ecc1f470f7a31bf796b",
+  "12-documentation-plan.md": "21e0f2fe49a77a46f84e1ee363e520c0be0283d4766725aa5223e601704cf90c",
+  "05-implementation.md": "36690998d3aacde30cb5c0f53d4646d219539354ad9aa83e03719a33e1f4004b",
+  "01-requirements.md": "2aedb5817f5390965b08cb9bc39c157f9c3da557e5f1a533c2c5d36abe798760",
+  "validation/2026-11-28/environment.json": "83831758e08751d40b992b917c6e2a0c39b5356305d9c38ecf70d2e285146c12",
+  "validation/2026-11-28/performance.json": "34d46f4e709959aeba95ac23e7c8c62a26f701873972bc189f44e3ec54ce49fe",
+  "validation/2026-11-28/compatibility.json": "595e0883f2d3e4ad798594b1250ef12e29c4edd41d9a8a886ff26ef1e67d8898"
+}

@@ -1,0 +1,103 @@
+{
+  "original_files": 16,
+  "byte_identical": 15,
+  "changed_only": "README.md: developer/user entry points and status; original content retained",
+  "files": [
+    {
+      "path": "07-verification.md",
+      "original_sha256": "ce9f44222eafae46bd20ced76eca1af132ff25c168b29ea77a62fbf0bdb4cc83",
+      "current_sha256": "ce9f44222eafae46bd20ced76eca1af132ff25c168b29ea77a62fbf0bdb4cc83",
+      "byte_identical": true
+    },
+    {
+      "path": "02-specification.md",
+      "original_sha256": "d268c796b020ceeff219e5732ea2ca0eff463e736f7e132cc0ca26d0bcb99366",
+      "current_sha256": "d268c796b020ceeff219e5732ea2ca0eff463e736f7e132cc0ca26d0bcb99366",
+      "byte_identical": true
+    },
+    {
+      "path": "08-risks.md",
+      "original_sha256": "9e8a7babfd142dfebbbb66c56fb1be3486844cff7f337e9eb286bf0272fccf86",
+      "current_sha256": "9e8a7babfd142dfebbbb66c56fb1be3486844cff7f337e9eb286bf0272fccf86",
+      "byte_identical": true
+    },
+    {
+      "path": "10-p1-validation.md",
+      "original_sha256": "2a669d9b55066e49a62a9c1e14235ef756fa1e3e90a1376772fbb24b4fa4de79",
+      "current_sha256": "2a669d9b55066e49a62a9c1e14235ef756fa1e3e90a1376772fbb24b4fa4de79",
+      "byte_identical": true
+    },
+    {
+      "path": "11-integration-validation.md",
+      "original_sha256": "54e3520086e9e162ed762e755956705a6cb851464562d25948caf7d2014c6b8b",
+      "current_sha256": "54e3520086e9e162ed762e755956705a6cb851464562d25948caf7d2014c6b8b",
+      "byte_identical": true
+    },
+    {
+      "path": "README.md",
+      "original_sha256": "a91b5daf6dbf7f50cc53176957b997ea61bf6ef10ae1ab21ca599c82f77d3348",
+      "current_sha256": "05e330818e6d66c6ca6309807dc4da4a8bc7ef75e8806432d988660e43dd642c",
+      "byte_identical": false
+    },
+    {
+      "path": "09-appendix.md",
+      "original_sha256": "e567cd9a3999d3451e1ddc1ab9384bb349a19edf487926ea8e3b71daacb27485",
+      "current_sha256": "e567cd9a3999d3451e1ddc1ab9384bb349a19edf487926ea8e3b71daacb27485",
+      "byte_identical": true
+    },
+    {
+      "path": "03-lockfile.md",
+      "original_sha256": "005a877e3db14077c4dba78c14620f42bbf0bba6a44ada9c83d6bda61f4e5566",
+      "current_sha256": "005a877e3db14077c4dba78c14620f42bbf0bba6a44ada9c83d6bda61f4e5566",
+      "byte_identical": true
+    },
+    {
+      "path": "04-cli.md",
+      "original_sha256": "bc69d08df4786d9948dfdf2fe2d3a6c5b346c030ca6145ec4f1d09b041054e28",
+      "current_sha256": "bc69d08df4786d9948dfdf2fe2d3a6c5b346c030ca6145ec4f1d09b041054e28",
+      "byte_identical": true
+    },
+    {
+      "path": "06-plan.md",
+      "original_sha256": "69495ac56d80d5208a4051c2386b1ff2437fd6ff22434ecc1f470f7a31bf796b",
+      "current_sha256": "69495ac56d80d5208a4051c2386b1ff2437fd6ff22434ecc1f470f7a31bf796b",
+      "byte_identical": true
+    },
+    {
+      "path": "12-documentation-plan.md",
+      "original_sha256": "21e0f2fe49a77a46f84e1ee363e520c0be0283d4766725aa5223e601704cf90c",
+      "current_sha256": "21e0f2fe49a77a46f84e1ee363e520c0be0283d4766725aa5223e601704cf90c",
+      "byte_identical": true
+    },
+    {
+      "path": "05-implementation.md",
+      "original_sha256": "36690998d3aacde30cb5c0f53d4646d219539354ad9aa83e03719a33e1f4004b",
+      "current_sha256": "36690998d3aacde30cb5c0f53d4646d219539354ad9aa83e03719a33e1f4004b",
+      "byte_identical": true
+    },
+    {
+      "path": "01-requirements.md",
+      "original_sha256": "2aedb5817f5390965b08cb9bc39c157f9c3da557e5f1a533c2c5d36abe798760",
+      "current_sha256": "2aedb5817f5390965b08cb9bc39c157f9c3da557e5f1a533c2c5d36abe798760",
+      "byte_identical": true
+    },
+    {
+      "path": "validation/2026-11-28/environment.json",
+      "original_sha256": "83831758e08751d40b992b917c6e2a0c39b5356305d9c38ecf70d2e285146c12",
+      "current_sha256": "83831758e08751d40b992b917c6e2a0c39b5356305d9c38ecf70d2e285146c12",
+      "byte_identical": true
+    },
+    {
+      "path": "validation/2026-11-28/performance.json",
+      "original_sha256": "34d46f4e709959aeba95ac23e7c8c62a26f701873972bc189f44e3ec54ce49fe",
+      "current_sha256": "34d46f4e709959aeba95ac23e7c8c62a26f701873972bc189f44e3ec54ce49fe",
+      "byte_identical": true
+    },
+    {
+      "path": "validation/2026-11-28/compatibility.json",
+      "original_sha256": "595e0883f2d3e4ad798594b1250ef12e29c4edd41d9a8a886ff26ef1e67d8898",
+      "current_sha256": "595e0883f2d3e4ad798594b1250ef12e29c4edd41d9a8a886ff26ef1e67d8898",
+      "byte_identical": true
+    }
+  ]
+}
