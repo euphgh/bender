@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | D1 | `131f4ef2b0a97b59d992e2317586acf29efd8bb7` — `docs: integrate content revision concepts` | 新概念页及 Overview、Principles、Dependencies、Lockfile、Local、Sources、文件对比与索引整合 |
 | D2 | `0540b5d50ce61b7181ad7d315444be1beef64048` — `docs: document content locking workflows` | 可执行教程、开发/CI/脚本流程、命令策略及链接修复 |
-| D3 | `docs: separate development and user documentation`（提交完成后回填 SHA） | 完整迁移开发目录、保留证据、补充本验收记录 |
+| D3 | `cff1a8bbfb61de1b1e426d2ef88006b5e8fba3be` — `docs: separate development and user documentation` | 完整迁移开发目录、保留证据、补充本验收记录 |
 
 D1/D2 提交时开发文档仍在原位置。D3 使用 `git mv` 整体迁移；原有 16 个文件全部保留，其中 15 个（01–12、3 个历史验证 JSON）逐字节一致。README 只补充定位、入口及当前执行状态，原有规范/历史正文保留。原始文件 SHA-256 与迁移对照见 [baseline.json](./validation/2026-11-29/baseline.json) 和 [migration.json](./validation/2026-11-29/migration.json)。
 
