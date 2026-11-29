@@ -64,6 +64,7 @@
 | [09-appendix](./09-appendix.md) | Rust/Python 参考实现、字节布局示例 | 实现 |
 | [10-p1-validation](./10-p1-validation.md) | P1 初版与 Q1 修订的历史验证 | 实现、测试 |
 | [11-integration-validation](./11-integration-validation.md) | 当前实现、提交、测试、兼容与性能证据 | 验收、发布 |
+| [12-documentation-plan](./12-documentation-plan.md) | D1–D3 用户手册整合、开发文档迁移与验收计划（待实施） | 文档开发、评审 |
 
 ## 阅读路径
 
@@ -71,6 +72,7 @@
 - **实现**：02 → 05 → 03/04 → 09
 - **测试**：02 → 07 → 03/04
 - **项目管理**：06 → 08
+- **用户手册重构**：12 → 02/03/04 → 11
 
 ## 标记约定
 

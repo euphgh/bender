@@ -80,6 +80,8 @@ Rust 1.89 已通过完整工作区测试；Windows/macOS 待 CI。完整记录�
 
 平台及发布风险按阶段验证：P1/P4 验证 Windows/macOS 路径及 MSRV 1.89.0；P2 验证已有 Lockfile 的跨平台原子替换；P4/发布前执行旧版 Bender 兼容实验并记录插件命名冲突。具体风险见 [08-risks](./08-risks.md) §8.2；不作为主体开发的前置设计阻塞项。
 
+**后续文档重构（已确认，待实施）**：在已有 P4 用户文档基础上执行 D1 Concepts、D2 Workflows、D3 Documentation Cleanup，具体要求和验收见 [12-documentation-plan](./12-documentation-plan.md)。这是文档完善任务，不改变 P1–P4 已记录的实际验证结果或尚未完成的发布门禁。
+
 ## 6.6 Phase 5 — Optional Upstream
 
 不属于内部版本交付前置条件。根据上游反馈可以：
