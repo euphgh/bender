@@ -23,40 +23,16 @@ normalized package-relative input paths in hash order, one per line (filenames
 containing newlines therefore span multiple display lines). Calculation completes
 before output; failure returns a nonzero status and no normal output.
 
-Inputs are the raw bytes of `Bender.yml`, explicitly declared sources from **all**
-targets, all regular files recursively collected from the package's own include
-directories, and `Bender.lock` when present. Missing and empty lockfiles differ;
-the lockfile is hashed as bytes, without parsing or validating its dependencies.
-`-t` / `--target` is accepted for workflow compatibility and does not filter inputs.
+`-t` / `--target` is accepted but does not filter identity inputs. `--verify`
+requires strict verification of the full dependency graph before emitting the
+same root identity; it cannot be combined with `--files`.
 
-For `external_flists`, v1 hashes the filelist's raw bytes **and** the package-owned
-sources and include-directory contents identified by Bender's existing parser.
-Paths are relative to the filelist directory; all targets are included.
-The parser splits whitespace, recognizes `+incdir+` and `+define+`, and ignores
-other `+...` options. It does not support recursive `-f` directives (these are
-treated as source filenames), quoted paths with whitespace, or arbitrary EDA
-dialects. This is not complete EDA input validation. Ordinary build parsing is
-unchanged. Recalculate revisions produced by the earlier internal raw-only draft.
-
-The command is read-only and does not resolve, download, or verify dependencies.
-It requires neither Git nor an existing lockfile and ignores `Bender.local` and
-workspace link maintenance. Dependency source changes alone do not change the root
-revision; changing the root lockfile does. This is a content identity, not a build
-hash or a dependency-verification result. Use `revision --verify` to require
-strict dependency verification before emitting the same root identity.
-
-Managed declarations must be relative to the package root. Escaping paths,
-explicit references into nested packages, symlinks within managed paths, special
-files, unreadable files and non-UTF-8 paths are rejected. Implicit include scans
-stop at nested `Bender.yml` boundaries and exclude `.git`, `.bender`, `Bender.local`
-and configured workspace checkout/link paths. Explicit declarations of internal
-paths are rejected. On Windows, conflicting case variants are rejected rather
-than choosing one spelling. Ordinary timestamps and permissions are not hashed.
-
-Keep source files stable during calculation and subsequent builds. The command
-detects common concurrent modifications but does not create an atomic filesystem
-snapshot. The built-in command takes precedence over any `revision` plugin.
-
+Standalone calculation is read-only and does not parse dependency locks, resolve,
+download, or verify dependencies. It needs neither Git nor an existing lockfile,
+ignores `Bender.local`, and does not maintain package links. See
+[Content Revision](./content_revision.md) for input coverage, filelist parsing,
+ownership, and limitations, and [Content Locking](./workflow/content_locking.md)
+for a runnable example.
 
 ## `verify` --- Check existing dependency locks without changing files
 
@@ -83,12 +59,18 @@ on success, and no normal output on failure.
 | path | All requested packages, before printing any path |
 | verify / revision --verify | Entire graph; explicit read-only policy |
 | fusesoc --single | Root only |
-| packages, parents, config, audit, vendor, plugins | No implicit content-verification guarantee |
+| packages, parents, config, audit, vendor, clean, init, completion, plugins | No new forced content-verification guarantee |
 
-A mismatch blocks scripts and generated files before normal output or truncation.
+A mismatch blocks normal consumer output and direct artifact writes before truncation.
+Shell redirection can still truncate a destination before Bender starts; use the
+[temporary-file pattern](./workflow/scripts.md#verification-and-output-files).
 It never triggers automatic acceptance. Ordinary consumers warn for Unlocked
 dependencies; `--strict` rejects them. Generate missing RTL before locking or
-verifying its package.
+verifying its package. This policy does not promise that metadata commands are
+read-only: their existing implicit-update and package-link behavior remains.
+
+The built-in `revision` and `verify` commands shadow same-named plugins. Rename
+such plugins when upgrading; other plugin dispatch is unchanged.
 
 ## `path` --- Get the path of a checked-out package
 
@@ -99,7 +81,7 @@ Useful in scripts:
     #!/bin/bash
     cat `bender path mydep`/src/hello.txt
 
-If a package has not been checked out yet, `bender path` checks it out before printing. Pass `--checkout` to force a re-checkout even when the directory already exists.
+If a package has not been checked out yet, `bender path` checks it out before printing. Pass `--checkout` to force a re-checkout even when the directory already exists. All requested packages are validated before any path is printed.
 
 
 ## `packages` --- Display the dependency graph
@@ -188,7 +170,7 @@ Useful options:
 - `-I <DIR>`, `-D <DEFINE>`: Add extra include directories and preprocessor defines beyond those declared in the manifest.
 - `-o/--output <FILE>`: Write to a file instead of standard output.
 
-The `-t/--target`, `-p/--package`, `--exclude`, and `--no-deps` flags work like for [`sources`](#sources-list-source-files).
+The `-t/--target`, `-p/--package`, `--exclude`, and `--no-deps` flags work like for [`sources`](#sources-----list-source-files).
 
 Examples:
 
@@ -201,13 +183,29 @@ bender pickle --top my_top --expand-macros --prefix p_ --suffix _s --exclude-ren
 ```
 
 
+<a id="content-locking-workflows"></a>
+
 ## `update` --- Re-resolve dependencies
 
 Whenever you update the list of dependencies, you likely have to run `bender update` to re-resolve the dependency versions, and recreate the [`Bender.lock`](./lockfile.md) file.
 
 Calling update with the `--fetch/-f` flag will force all git dependencies to be re-fetched from their corresponding urls.
 
-> **Note:** `bender update` should ideally be run automatically when dependencies are added; for now this has to be done manually.
+Update accepts changes only within its authorized scope:
+
+- No package argument: update the full graph.
+- `<PKG>`: update the selected package; `-r/--recursive` includes its dependencies.
+- `--new-only`: preserve and validate existing selections, locking new Path dependencies.
+- `--no-checkout`: skip final checkout, not prerequisite content preparation.
+- `--ignore-checkout-dir`: ignore the configured checkout directory during resolution.
+
+Locked Path mismatches outside the scope fail before writing. Unlocked entries
+outside it remain null with warnings. See [Content Locking](./workflow/content_locking.md).
+
+Update, Clone, and Snapshot share deterministic atomic lock replacement and reject
+`frozen: true`. Identical bytes are not rewritten. Required preflight failures
+preserve the old lock; a checkout failure after replacement leaves the new lock
+in place and returns nonzero. There is no cross-resource rollback guarantee.
 
 
 ## `clone` --- Clone dependency to make modifications
@@ -219,15 +217,27 @@ This can be used for development of dependent packages within the parent reposit
 
 To clean up once the changes are added, ensure the correct version is referenced by the calling packages and remove the path dependency in [`Bender.local`](./local.md), or have a look at `bender snapshot`.
 
-> Note: The location of the override may be updated in the future to prevent modifying the human-editable [`Bender.local`](./local.md) file by adding a persistent section to [`Bender.lock`](./lockfile.md).
+Clone explicitly unlocks its target and relocated Path subdependencies as `revision: null`. Ordinary consumers warn; strict verification rejects them. An authorized update relocks their current content. No extra development-state field is added.
 
 > Note: The newly created directory will be a git repo with a remote origin pointing to the `git` tag of the resolved dependency (usually evaluated from the manifest ([`Bender.yml`](./manifest.md))). You may need to adjust the git remote URL to properly work with your remote repository.
 
 ## `snapshot` --- Relinks current checkout of cloned dependencies
 
-After working on a dependency cloned with `bender clone <PKG>`, modifications are generally committed to the parent git repository. Once committed, this new hash can be quickly used by bender by calling `bender snapshot`.
+After working on a dependency cloned with `bender clone <PKG>`, modifications are committed inside the cloned dependency's Git repository. Once committed, this new hash can be quickly used by bender by calling `bender snapshot`.
 
-With `bender snapshot`, all dependencies previously cloned to a working directory are linked to the git repositories and commit hashes currently checked out. The [`Bender.local`](./local.md) is modified correspondingly to ensure reproducibility. Once satisfied with the changes, it is encouraged to properly tag the dependency with a version, remove the override in the [`Bender.local`](./local.md), and update the required version in the [`Bender.yml`](./manifest.md).
+With `bender snapshot`, Path overrides inside the configured working directory are linked to the git repositories and commit hashes currently checked out. The [`Bender.local`](./local.md) is modified correspondingly to ensure reproducibility. Once satisfied with the changes, it is encouraged to properly tag the dependency with a version, remove the override in the [`Bender.local`](./local.md), and update the required version in the [`Bender.yml`](./manifest.md).
+
+Snapshot locks affected Path subdependencies from the target Git contents;
+unrelated dependencies and child lockfiles remain unchanged. For each affected Path package, the target checkout must be
+available and its managed content must match the selected commit. Push commits
+to accessible remotes before sharing the lockfile.
+
+- `--working-dir <DIR>`: select the working directory (default `working_dir`).
+- `--no-skip`: select dirty development repositories instead of skipping them with `W25`; records HEAD, not uncommitted content, and does not bypass target checks.
+- `-c/--checkout`: perform final checkout after lock replacement.
+- `--force`: requires `--checkout`; may overwrite a custom checkout directory, but does not bypass preflight checks.
+
+See [Package Development](./workflow/package_dev.md) for the full workflow.
 
 ## `parents` --- Lists packages calling the specified package
 
@@ -246,7 +256,7 @@ Flags:
 
 ## `checkout` --- Checkout all dependencies referenced in the Lock file
 
-This command will ensure all dependencies are downloaded from remote repositories. This is usually automatically executed by other commands, such as `sources` and `script`.
+This command prepares available Git revisions and validates the full dependency graph. Path contents must be supplied locally: checkout cannot restore their historical bytes. Locked Path mismatches fail; unlocked entries and temporary source mismatches warn. This is usually automatically executed by other commands, such as `sources` and `script`.
 
 ## `clean` --- Remove Bender's working files
 
@@ -342,31 +352,3 @@ Supported shells:
 - `fish`
 - `powershell`
 - `zsh`
-
-
-## Content-locking workflows
-
-`update` accepts current content only in its existing authorized package scope.
-Full update locks all Path dependencies; selective/recursive updates use the
-existing dependency selection rules. `--new-only` preserves existing revisions
-and validates them. A mismatch outside the update scope fails before writing.
-Existing unlocked dependencies outside the scope remain unlocked with a warning.
-`--no-checkout` skips final checkout, not prerequisite content preparation.
-
-`clone` explicitly enters development mode: its target and relocated Path
-subdependencies use `revision: null`. Ordinary consumption warns and permits
-iteration. An authorized update relocks them; subsequent edits then fail validation.
-
-`snapshot` retains its Git workflow. It reconnects the selected Git revision and
-locks affected Path subdependencies from the target checkout, rejecting dirty
-managed target contents rather than recording them as committed content.
-Unrelated dependencies and child lockfiles remain untouched.
-
-Update, Snapshot and Clone use the same atomic lockfile writer. Preflight failures
-preserve the old lock and do not commit new local version-selection state.
-After lockfile replacement succeeds, a later checkout failure retains the new
-lockfile and returns an error. This is not a cross-file/worktree transaction.
-`frozen: true` rejects these version-selection operations.
-
-The built-in `revision` and `verify` commands take precedence over same-named
-plugins. Rename such plugins when upgrading; other plugin dispatch is unchanged.

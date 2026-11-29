@@ -4,7 +4,7 @@
 
 A Content Revision identifies a package's own Bender-managed content, independently of Git. Run `bender revision` in a package to print its identity as `sha256-v1:<64 lowercase hex>`. Run `bender revision --files` to inspect the inputs. Neither command resolves, downloads, or verifies dependencies, and neither modifies files.
 
-This feature is available in this fork. Use a binary built from a pinned content-revision-capable commit; the version number alone does not establish support. See [dependency management](./workflow/dependencies.md) for update and checkout workflows.
+This feature is available in this fork. Use a binary built from a pinned content-revision-capable commit; the version number alone does not establish support. See [Content Locking](./workflow/content_locking.md) for a complete workflow.
 
 ## Git Revisions and Content Revisions
 
@@ -54,7 +54,7 @@ A temporary local override whose effective source differs from the locked source
 
 `bender revision --verify` applies strict dependency verification before printing the root identity. On success the digest equals ordinary `revision` for the same root contents. On failure it emits no normal digest. All three commands are read-only: they do not update, download, check out dependencies, or maintain package links. Prepare missing checkouts separately.
 
-Ordinary consumers also validate dependencies before emitting results. See the [command policy](./commands.md#verify----check-existing-dependency-locks-without-changing-files) for scope and the [dependency workflow](./workflow/dependencies.md) for recovery.
+Ordinary consumers also validate dependencies before emitting results. See the [command policy](./commands.md#verify-----check-existing-dependency-locks-without-changing-files) for scope and the [locking workflow](./workflow/content_locking.md) for recovery.
 
 ## Portability and Limitations
 

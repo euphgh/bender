@@ -1,64 +1,91 @@
 # Continuous Integration
 
-Integrating Bender into your CI/CD pipeline ensures that your hardware project is consistently built, linted, and simulated using the exact same dependency versions as your local environment.
+CI should consume reviewed dependency selections and verify available contents before generating build artifacts. Use a pinned binary built from this fork with Content Revision support. An upstream binary with the same version number is not a substitute, and the older `0.31.0` installer examples do not provide this gate.
 
 ## Reproducibility
 
-In a CI environment, you should never run `bender update`. Instead, your pipeline should rely on the [`Bender.lock`](../lockfile.md) file to fetch the exact revisions of your dependencies.
+Commit `Bender.lock` and **test that it exists before checkout**. Otherwise checkout can implicitly create a lock by updating. Normal CI should never run `bender update`. Supply Path dependencies through your project checkout or a separate controlled provisioning step; their hashes cannot fetch historical files.
 
-1.  **Commit** [`Bender.lock`](../lockfile.md): Ensure the lockfile is checked into your repository.
-2.  **Use** `bender checkout`: This command reads the lockfile and reconstructs the dependency tree without changing any versions.
+Use this sequence after installing the correct binary and providing Path contents:
+
+```sh
+test -f Bender.lock || exit 1
+bender checkout || exit 1
+bender verify --strict || exit 1
+RTL_REVISION=$(bender revision --verify) || exit 1
+printf '%s\n' "$RTL_REVISION" > rtl-revision.txt
+```
+
+Explicit verification never downloads or repairs missing checkouts. Checkout prepares Git contents, then strict verification rejects unlocked Path entries, temporary source mismatches, and uncommitted managed Git changes. The recorded identity is not a complete build hash; also record targets, defines, parameters, tool versions, and external inputs. Keep inputs stable until compilation. See [Content Locking](./content_locking.md#recording-build-provenance) for safe artifact replacement.
+
+## Building the Pinned Tool
+
+For either CI provider, prepare an immutable checkout of this fork in a separate tools directory and build it before running the project job. The supplied command needs Rust 1.89.0 or newer, CMake 3.24 or newer, and installed `clang`/`clang++` with C++20 support for the default Slang feature. It also needs Git and access to the fork and Cargo dependencies.
+
+```sh
+# Set these in CI configuration: this fork's URL and a reviewed full commit SHA.
+: "${BENDER_FORK_URL:?set the fork URL}"
+: "${BENDER_FORK_COMMIT:?set a full commit SHA}"
+: "${BENDER_TOOLS_DIR:?set an absolute, separate tools directory}"
+git clone "$BENDER_FORK_URL" "$BENDER_TOOLS_DIR/bender" || exit 1
+git -C "$BENDER_TOOLS_DIR/bender" checkout --detach "$BENDER_FORK_COMMIT" || exit 1
+test "$(git -C "$BENDER_TOOLS_DIR/bender" rev-parse HEAD)" = "$BENDER_FORK_COMMIT" || exit 1
+CC=clang CXX=clang++ cargo build --locked --release \
+    --manifest-path "$BENDER_TOOLS_DIR/bender/Cargo.toml" || exit 1
+export PATH="$BENDER_TOOLS_DIR/bender/target/release:$PATH"
+bender revision --help
+bender verify --help
+```
+
+<a id="bender-install"></a>
+
+Alternatively distribute that pinned build as an internal CI artifact and record its commit and checksum. The upstream installation script and `pulp-platform/pulp-actions/bender-install` remain useful for upstream Git-only workflows, but must not be assumed to install this fork's verification feature.
 
 ## GitHub Actions
 
-If you are using GitHub Actions, the [`pulp-platform/pulp-actions`](https://github.com/pulp-platform/pulp-actions) repository provides a dedicated action to simplify the setup.
-
-### `bender-install`
-
-The `bender-install` action handles downloading the Bender binary and adding it to your `PATH`.
+This example assumes the runner has the pinned fork binary on `PATH`, installed as above, and that Path packages are present in the checkout or provisioned before the verification step:
 
 ```yaml
 steps:
   - uses: actions/checkout@v4
-  
-  - name: Install Bender
-    uses: pulp-platform/pulp-actions/bender-install@v2
-    with:
-      version: 0.31.0 # Optional: specify a version
-
-  - name: Checkout dependencies
-    run: bender checkout
+  - name: Verify dependencies and record package identity
+    shell: bash
+    run: |
+      test -f Bender.lock
+      bender checkout
+      bender verify --strict
+      RTL_REVISION=$(bender revision --verify)
+      printf '%s\n' "$RTL_REVISION" > rtl-revision.txt
+  - name: Generate simulation script
+    shell: bash
+    run: bender script vsim > compile.tcl
 ```
+
+GitHub's Bash step exits on failure. For persistent artifact destinations use the [temporary-file pattern](./scripts.md#verification-and-output-files).
 
 ## GitLab CI
 
-For GitLab CI, you can use the standard [installation script](../installation.md) to fetch the Bender binary at the start of your job if bender is not already installed in the system.
-
 ### Example Workflow
 
+Use a runner or pinned internal image with the same fork binary and all required Path contents. The following job uses explicit failure checks:
+
 ```yaml
-variables:
-  BENDER_VERSION: "0.31.0"
-
-before_script:
-  # Install Bender locally so the binary lands in the current directory across
-  # all versions, then add CWD to PATH. (For v0.32.0+ the installer would
-  # otherwise default to a global install; --local pins the project-local
-  # behavior. For pre-v0.32.0 versions --local is a no-op.)
-  - curl --proto '=https' --tlsv1.2 https://pulp-platform.github.io/bender/init -sSf | sh -s -- --local $BENDER_VERSION
-  - export PATH=$PATH:$(pwd)
-
 sim_job:
   stage: test
   script:
-    - bender checkout
-    - bender script vsim > compile.tcl
-    - # Run your simulation tool here...
+    - |
+      test -f Bender.lock || exit 1
+      bender checkout || exit 1
+      bender verify --strict || exit 1
+      RTL_REVISION=$(bender revision --verify) || exit 1
+      printf '%s\n' "$RTL_REVISION" > rtl-revision.txt
+      bender script vsim > compile.tcl || exit 1
+      # Run your simulation tool here.
 ```
 
 ## Caching
 
-Since [`Bender.lock`](../lockfile.md) uniquely identifies the state of all dependencies, it is theoretically possible to cache the `.bender` directory to speed up pipelines. However, for most projects, the overhead of managing the cache (uploading/downloading) might outweigh the time saved by `bender checkout`, especially with fast network connections to Git remotes.
+You can cache the `.bender` directory to speed up pipelines. However, for most projects, the overhead of managing the cache (uploading/downloading) might outweigh the time saved by `bender checkout`, especially with fast network connections to Git remotes.
 
 Caching is only recommended for projects with exceptionally large dependency trees or slow network access.
 
@@ -83,7 +110,7 @@ cache:
     - .bender/
 ```
 
-> **Note on Cache Keys:** We use the hash of [`Bender.lock`](../lockfile.md) as the cache key. This ensures the cache is only reused when the dependencies haven't changed.
+> **Note on Cache Keys:** We use the hash of [`Bender.lock`](../lockfile.md) as the cache key. This keys reuse to accepted selections, not proof of actual cached or Path contents. Run checkout and strict verification after restoring a cache; caches never replace validation.
 
 ## Sharing the Database Across Runs and Projects
 

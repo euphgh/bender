@@ -17,6 +17,7 @@
 - [Workflows](./workflows.md)
   - [Initialization](./workflow/init.md)
   - [Dependencies](./workflow/dependencies.md)
+  - [Content Locking](./workflow/content_locking.md)
   - [Scripts](./workflow/scripts.md)
   - [Package Development](./workflow/package_dev.md)
   - [Vendor](./workflow/vendor.md)

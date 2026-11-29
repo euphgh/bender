@@ -13,7 +13,7 @@ In case other dependencies already exist and you do not want to re-resolve these
 
 > **Note:** On update, bender creates or modifies the [`Bender.lock`](../lockfile.md), which keeps track of the currently selected dependency versions.
 
-> **Note:** Most bender commands will automatically run an update if no [`Bender.lock`](../lockfile.md) is found.
+> **Note:** Many Bender commands automatically update when no lockfile exists. Explicit `verify` and `revision --verify` instead fail; standalone `revision` does not need a lockfile. In CI, test for a committed lockfile before checkout.
 
 ## Updating dependencies
 Similar to when adding new dependencies, updating existing dependencies to more recent versions is also done with the `update` command.
@@ -34,6 +34,12 @@ By default, updating a single dependency will not update its own child dependenc
 bender update <PKG_NAME> --recursive
 ```
 
+### Path Content and Update Scope
+
+A full update accepts current Path contents. Selective updates accept only the named package; `--recursive` extends the selected dependency scope. Newly resolved Path dependencies are locked. `--new-only` preserves and validates existing revisions. Locked Path mismatches outside the selected scope fail before writing; existing unlocked entries outside it remain null with a warning. See [Content Locking](./content_locking.md) for migration and a runnable example.
+
+`--no-checkout` skips only the final checkout. Required preparation and content checks still run and may need files from Git. Preflight failures preserve the old lock; checkout failures after replacement retain the new lock and return nonzero.
+
 ## Checking out Dependencies
 
 While `bender update` resolves versions and updates the [`Bender.lock`](../lockfile.md), it does not necessarily download all the source code. To ensure all dependencies are locally available, use:
@@ -42,7 +48,7 @@ While `bender update` resolves versions and updates the [`Bender.lock`](../lockf
 bender checkout
 ```
 
-Bender will download the exact revisions specified in [`Bender.lock`](../lockfile.md). This command is safe to run multiple times; it will only download missing packages or update those that have changed in the [`Bender.lock`](../lockfile.md).
+Bender prepares the Git revisions specified in [`Bender.lock`](../lockfile.md), provided their commits are available. It validates local Path contents against their locks, without downloading or restoring historical Path files. Locked mismatches fail; unlocked dependencies and temporary source mismatches warn. Use strict verification before recording provenance.
 
 > **Note:** Many other commands (like `sources` or `script`) will automatically trigger a checkout if they detect missing dependencies.
 
@@ -64,7 +70,7 @@ If you need to know where a specific dependency is stored (e.g., to point an ext
 bender path <PKG_NAME>
 ```
 
-This will output the absolute path to the dependency's checkout directory. If the package has not yet been checked out, `bender path` will check it out first.
+This outputs the absolute package path, preparing missing Git checkouts as needed. With multiple names, every requested package must pass verification before any path is printed.
 
 ## Checking Usage (`parents`)
 
@@ -91,6 +97,8 @@ The output classifies each package as one of:
 - **Hash:** the dependency is pinned to a specific Git revision rather than a SemVer version.
 - **Path:** the dependency points to a local directory.
 - **Conflict:** the dependency tree has incompatible version requirements or remote URLs — use `bender parents <PKG>` to investigate.
+
+Audit classifies by source: a Path content digest does not make a Path dependency a Git **Hash** entry. Audit is not a content-verification gate.
 
 Useful flags:
 - `--only-update`: show only packages that have a possible update.

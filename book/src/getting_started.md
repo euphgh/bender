@@ -63,3 +63,7 @@ bender script vsim > compile.tcl
 ```
 
 You can now run `vsim -do compile.tcl` in your terminal to compile the entire project. See [Generating Tool Scripts](./workflow/scripts.md) for the full set of output formats and flags.
+
+## 6. Check Package Identity (This Fork)
+
+With a content-revision-capable build of this fork, run `bender revision` after creating the declared source files to calculate the root package identity. Use `bender revision --verify` to require strict dependency verification first. For a self-contained example with local Path packages, continue with [Content Locking](./workflow/content_locking.md); see [Content Revision](./content_revision.md) for the limits of this identity.

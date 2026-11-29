@@ -26,12 +26,12 @@ Bender supports a wide range of EDA tools and generic formats:
 | `vcs` | Synopsys VCS | Shell |
 | `verilator` | Verilator | Shell |
 | `vivado` | Xilinx Vivado (Synthesis) | TCL |
-| `vivadosim` | Xilinx Vivado (Simulation) | TCL |
+| `vivado-sim` | Xilinx Vivado (Simulation) | TCL |
 | `synopsys` | Synopsys Design Compiler | TCL |
 | `genus` | Cadence Genus | TCL |
 | `flist` / `flist-plus` | Generic file lists | Text |
 
-For a full list of formats and their specific options, see the [Command Reference](../commands.md#bender-script).
+For a full list of formats and their specific options, see the [Command Reference](../commands.md#script-----generate-tool-specific-scripts).
 
 ## Targets and Filtering
 
@@ -102,3 +102,21 @@ bender script template_json
 ```
 
 This prints the same data that would be exposed to your `.tera` template, making it easy to discover available fields.
+
+## Verification and Output Files
+
+Before emitting a script, Bender validates the full dependency graph, including all targets. `--target`, `--package`, `--exclude`, `--no-deps`, and Slang filtering affect output, not this check. A locked Path mismatch fails with a nonzero status and no normal script output; unlocked dependencies and temporary source mismatches warn. Use `bender verify --strict` for a stricter gate.
+
+Shell redirection such as `bender script vsim > compile.tcl` can truncate an old file before Bender runs. Preserve the old artifact on command failure by generating a temporary file first:
+
+```sh
+tmp=$(mktemp ./compile.tcl.XXXXXX) || exit 1
+if bender script vsim > "$tmp"; then
+    mv -- "$tmp" compile.tcl
+else
+    rm -f -- "$tmp"
+    exit 1
+fi
+```
+
+For verified package identity records and their limits, see [Content Locking](./content_locking.md#recording-build-provenance).

@@ -4,6 +4,7 @@ This section provides practical guides on how to use Bender for common hardware 
 
 - **[Initialization](./workflow/init.md):** Setting up a new Bender package from scratch.
 - **[Adding and Updating Dependencies](./workflow/dependencies.md):** Managing external packages and ensuring reproducible builds.
+- **[Content Locking](./workflow/content_locking.md):** Locking, checking, and recording local package contents.
 - **[Generating Tool Scripts](./workflow/scripts.md):** Creating compilation and simulation scripts for various EDA tools.
 - **[Package Development](./workflow/package_dev.md):** Developing multiple packages simultaneously using the `clone` and `snapshot` flow.
 - **[Vendorizing External Code](./workflow/vendor.md):** Managing external repositories that don't natively support Bender.

@@ -146,4 +146,4 @@ ordinary use. `bender verify --strict` rejects them until an authorized update
 locks their current content. A temporary `Bender.local` override is a source
 mismatch, not proof that the replacement matches the original lock.
 
-See [Content Revision](./content_revision.md) for package ownership and input coverage.
+See [Content Revision](./content_revision.md) for package ownership and input coverage, and [Content Locking](./workflow/content_locking.md) for a runnable example.
