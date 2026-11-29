@@ -131,7 +131,7 @@ When you run `bender update`, Bender performs the following:
 
 For details on updating dependencies, see [Adding and Updating Dependencies](./workflow/dependencies.md)
 
-**Git reproducibility:** Once a [`Bender.lock`](./lockfile.md) exists, running `bender checkout` will always download the exact same code, even if newer compatible versions have been released. Always commit your [`Bender.lock`](./lockfile.md) to version control.
+**Git reproducibility:** Once a [`Bender.lock`](./lockfile.md) exists, `bender checkout` uses the recorded Git revisions, even if newer compatible versions exist, provided those commits remain available. Use strict verification to reject changes to managed Git checkout contents. Always commit your [`Bender.lock`](./lockfile.md) to version control.
 
 
 ## Local content and development
@@ -146,10 +146,4 @@ ordinary use. `bender verify --strict` rejects them until an authorized update
 locks their current content. A temporary `Bender.local` override is a source
 mismatch, not proof that the replacement matches the original lock.
 
-Each package owns its manifest, all-target sources, include-directory contents,
-supported external-filelist inputs and optional raw lockfile. Child package
-contents are checked separately using the current root's lock. Include scans
-stop at nested manifests; explicit cross-package source references fail.
-Managed paths must stay within their package, without internal symlinks.
-See [revision](./commands.md#revision----calculate-standalone-package-content-identity)
-for filelist support and identity boundaries.
+See [Content Revision](./content_revision.md) for package ownership and input coverage.

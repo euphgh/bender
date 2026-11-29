@@ -1,6 +1,6 @@
 # Local Configuration (`Bender.local`)
 
-`Bender.local` is an optional, user-specific configuration file used to override the project's default settings. Its primary purpose is to allow local development of dependencies without modifying the shared [`Bender.yml`](./manifest.md) or [`Bender.lock`](./lockfile.md).
+`Bender.local` is an optional, user-specific configuration file used to override the project's default settings. Manual overrides allow local development without editing the shared [`Bender.yml`](./manifest.md). A temporary source change can leave [`Bender.lock`](./lockfile.md) untouched; `clone` and `snapshot` deliberately update both local configuration and lock state.
 
 `Bender.local` is one entry in Bender's configuration file chain. See [Configuration](./configuration.md) for the full precedence order, the list of available fields, and the equivalent environment variables and CLI flags.
 
@@ -19,7 +19,7 @@ overrides:
   axi: { git: "https://github.com/my_fork/axi.git", rev: "experimental_branch" }
 ```
 
-When an override is present, Bender will prioritize it over any other version resolution and emit warning `W18` listing the package and the override target, so you can spot accidental overrides in `Bender.local`.
+During version resolution, Bender prioritizes overrides and emits warning `W18` identifying them. Before an update persists a changed source, ordinary content verification reports SourceMismatch and strict verification rejects it. An override is not evidence that the replacement matches the lock. See [Content Revision](./content_revision.md).
 
 > **Note:** `overrides` only replace dependencies that already exist somewhere in the resolved dependency tree. They cannot be used to introduce new dependencies that are not pulled in by any package's [`Bender.yml`](./manifest.md).
 
@@ -27,8 +27,10 @@ When an override is present, Bender will prioritize it over any other version re
 
 `Bender.local` can be managed both manually and automatically. Several Bender commands manage it for you during the development process:
 
-- [`bender clone`](./workflow/package_dev.md#cloning-dependencies): Automates moving a dependency to a local working directory and adds a `path` override.
-- [`bender snapshot`](./workflow/package_dev.md#snapshotting): Updates `Bender.local` with the current Git hashes of your local checkouts.
+- [`bender clone`](./workflow/package_dev.md#1-clone-the-dependency): Automates moving a dependency to a local working directory and adds a `path` override.
+- [`bender snapshot`](./workflow/package_dev.md#3-snapshot-the-state): Updates `Bender.local` with the current Git hashes of your local checkouts.
+
+Clone also writes `revision: null` for its target and relocated Path subdependencies; an authorized update relocks them. Snapshot returns selected development checkouts to Git revisions and locks affected Path subdependencies from the target contents.
 
 For a detailed guide on using these commands for multi-package development, see the [Package Development Workflow](./workflow/package_dev.md).
 

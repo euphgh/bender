@@ -88,6 +88,8 @@ sources:
     files: []
 ```
 
+For [Content Revision](./content_revision.md), both the raw filelist and the package-owned sources/include contents recognized by the parser are inputs. Filelist-relative paths are resolved against the filelist directory. The parser recognizes `+incdir+` and `+define+`, ignores other `+...` options, and does not expand recursive `-f` directives or quoted paths containing whitespace. Unknown tool options may refer to inputs outside this coverage.
+
 ## File Overrides
 
 The `override_files: true` flag allows a source group to replace files with the same basename from other parts of the dependency tree. Use it to "patch" dependencies or swap implementations at the top level.
@@ -122,3 +124,7 @@ Any package that depends on `my_utils` will automatically have the `include` dir
 > `include "axi/typedefs.svh"
 > `include "apb/typedefs.svh"
 > ```
+
+## Content Identity and Include Collection
+
+Content identities include every target's declared sources and include directories, regardless of output filters or file overrides. Include collection recursively includes all regular files, not just headers used by a compilation, and stops at nested package manifests. Explicit cross-package references, absolute managed declarations, and internal symlinks are rejected. Generated managed files must exist first. See [Content Revision](./content_revision.md#package-boundaries) for ownership and portability limits.

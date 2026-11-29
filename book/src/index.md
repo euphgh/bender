@@ -2,12 +2,12 @@
 
 Welcome to the official documentation for **Bender**, a dependency management tool specifically designed for hardware design projects.
 
-Bender helps you manage complex hardware IP hierarchies, ensuring that every member of your team and every CI runner is working with the exact same source code.
+Bender helps you manage complex hardware IP hierarchies, recording accepted dependency revisions and checking local Path content before use.
 
 ## Key Features
 
 - **Hierarchical Dependency Management:** Resolve and manage transitive dependencies across multiple Git repositories or local paths, allowing for IPs to be used across projects.
-- **Reproducible Builds:** A precise lockfile mechanism ([`Bender.lock`](./lockfile.md)) ensures identical design states across environments.
+- **Reproducible Builds:** A precise lockfile ([`Bender.lock`](./lockfile.md)) records Git revisions for retrieval and [Content Revisions](./content_revision.md) for detecting changes to local Path dependencies.
 - **HDL-Aware Source Collection:** Automatically manages file ordering, include directories, and preprocessor defines for SystemVerilog and VHDL.
 - **Target-Based Filtering:** Use [target expressions](./targets.md) to include or exclude files based on your flow (simulation, synthesis, etc.) or design configuration.
 - **Local Development Workflow:** Easily modify dependencies in-place using the `clone` and `snapshot` flow without breaking official manifests.

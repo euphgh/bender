@@ -7,16 +7,18 @@ The lockfile, named `Bender.lock`, is a machine-generated file that records the 
 While [`Bender.yml`](./manifest.md) specifies your *intent* (e.g., "I need `common_cells` version 1.21.x"), the lockfile specifies the *reality* (e.g., "`common_cells` is version 1.21.5 at commit `a1b2c3d`").
 
 The lockfile ensures:
-- **Reproducible Builds:** Everyone on your team is working with the exact same code.
+- **Recorded Inputs:** Git commits identify retrievable revisions; Path content identities allow supplied files to be checked for changes.
 - **CI Stability:** Your CI pipeline won't suddenly fail because a dependency released a new (but incompatible) version.
 - **Speed:** Bender doesn't need to re-resolve the entire dependency tree if the lockfile is already present.
 
 ## How it Works
 
-The lockfile is managed by two primary commands:
+The main locking and consumption commands are:
 
 - [`bender update`](./workflow/dependencies.md#updating-dependencies): Scans manifests, resolves constraints, and **updates** the `Bender.lock`.
-- [`bender checkout`](./workflow/dependencies.md#checking-out-dependencies): Reads the `Bender.lock` and ensures the local state matches the exact recorded revisions.
+- [`bender checkout`](./workflow/dependencies.md#checking-out-dependencies): Reads an existing `Bender.lock`, prepares Git checkouts, and checks Path contents; it cannot restore historical Path files.
+
+[`clone` and `snapshot`](./workflow/package_dev.md) also write the lockfile within their development workflow scopes. Explicit `verify` requires an existing lockfile and never creates one.
 
 ## Structure of the Lockfile
 
@@ -28,14 +30,14 @@ packages:
     revision: 290c010c26569ec18683510e1688536f98768000
     version: 1.21.0
     source:
-      git: "https://github.com/pulp-platform/common_cells.git"
+      Git: "https://github.com/pulp-platform/common_cells.git"
     dependencies:
       - tech_cells_generic
 ```
 
 - **revision:** A Git commit identifier for Git sources; `sha256-v1:<64 lowercase hex>` for content-locked Path sources; `null` for unlocked Path sources.
-- **version:** The SemVer version that was resolved.
-- **source:** Where to download the package from.
+- **version:** The resolved SemVer version for a version-selected Git dependency; `null` for Path sources and Git dependencies without a selected version.
+- **source:** The Git URL or local Path providing the package.
 - **dependencies:** A list of other packages that this specific package depends on, ensuring the entire tree is captured.
 
 ## Best Practices
@@ -57,7 +59,7 @@ frozen: true # Prevents 'bender update' from running
 
 `frozen` is a top-level manifest field, not a member of the `package` block.
 
-When `frozen: true` is set, `bender update` will fail, ensuring that your `Bender.lock` remains unchanged until you explicitly unfreeze the manifest. This is mostly recommended for late-stage tape-outs.
+When `frozen: true` is set, `bender update`, `clone`, and `snapshot` will fail until you explicitly unfreeze the manifest. This is mostly recommended for late-stage tape-outs.
 
 
 ## Path content locks and migration
@@ -96,4 +98,5 @@ the immediately preceding repository version showed that it can read new locks
 but does not verify Path content, and its Update resets Path revisions to `null`.
 YAML compatibility therefore does not preserve integrity guarantees. CI should
 use `bender revision --verify` with the new binary. No additional lockfile version
-field or automatic old-tool gate is introduced in this release.
+field or automatic old-tool gate is introduced by this feature. See
+[Content Revision](./content_revision.md) for identity boundaries.

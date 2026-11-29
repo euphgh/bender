@@ -8,7 +8,9 @@ Bender does not assume a specific EDA tool, workflow, or directory layout beyond
 
 ## Allow for reproducible builds
 
-Bender maintains a precise [lockfile](./lockfile.md) which records the exact Git revision each dependency was resolved to. Committing this file alongside the manifest lets the exact source state of a package — for example at a tape-out or a release — be reconstructed after the fact.
+Bender maintains a precise [lockfile](./lockfile.md) recording exact Git revisions and accepted Path [Content Revisions](./content_revision.md). Git revisions can be retrieved while their commits remain available. Path revisions detect changes to locally supplied files; they cannot restore historical content. Commit the lockfile alongside the manifest, provide the Path files, and verify dependencies before recording build provenance.
+
+Dependency management locks new Path dependencies by default. No per-dependency opt-in is required; `clone` explicitly enters an unlocked development state.
 
 ---
 

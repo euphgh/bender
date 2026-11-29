@@ -7,6 +7,7 @@
   - [Principles](./principles.md)
   - [Manifest](./manifest.md)
   - [Lockfile](./lockfile.md)
+  - [Content Revision](./content_revision.md)
   - [Local](./local.md)
   - [Manifest vs. Lock vs. Local](./bender_files.md)
   - [Dependencies](./dependencies.md)
