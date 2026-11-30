@@ -1,13 +1,13 @@
 [package]
 name = "bender"
-version = "0.32.1"
+version = "0.32.1-hugh.1"
 authors = [
   "Fabian Schuiki <fschuiki@iis.ee.ethz.ch>",
   "Andreas Kurth <akurth@iis.ee.ethz.ch>",
   "Michael Rogenmoser <michael@rogenmoser.us>",
   "Tim Fischer <fischeti@iis.ee.ethz.ch>",
 ]
-repository = "https://github.com/pulp-platform/bender"
+repository = "https://github.com/euphgh/bender"
 description = "A dependency management tool for hardware projects."
 readme = "README.md"
 license = "Apache-2.0 OR MIT"

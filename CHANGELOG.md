@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/) and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
+
+## 0.32.1-hugh.1 - 2026-11-30
+
+Personal fork preview for binary distribution. This is not an upstream Bender release.
+Content Revision uses the internal `sha256-v1:` protocol. Linux integration, MSRV,
+and compatibility checks are recorded in the development documentation; Windows/macOS
+validation and formal protocol freezing remain pending release gates. A successful
+platform build alone does not establish full validation. Use this fork's binary consistently
+when consuming content-locked Path dependencies.
+
 ### Breaking Changes
 - Path dependencies are content-locked on authorized updates; ordinary consumers reject changed locked contents. Managed symlinks, external source paths and explicit cross-package source references are rejected during content calculation.
 - Built-in `revision` and `verify` commands shadow same-named plugins. Older Bender versions can reset Path content locks; use the new binary for integrity verification.

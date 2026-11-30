@@ -5,7 +5,7 @@ edition = "2024"
 description = "Internal bender crate: Rust bindings for the Slang SystemVerilog parser"
 license = "Apache-2.0"
 authors = ["Tim Fischer <fischeti@iis.ee.ethz.ch>"]
-repository = "https://github.com/pulp-platform/bender"
+repository = "https://github.com/euphgh/bender"
 readme = "README.md"
 include = [
   "src/**",
